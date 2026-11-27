@@ -135,6 +135,8 @@ Estimated effort: 4 hours.
 
 Calculate transparent automation-likelihood scores from public account metadata, activity patterns, duplicate text/media behavior, burst timing, and cluster similarity.
 
+Detailed plan: docs/phases/phase-4-account-behavior-detection.md
+
 Estimated effort: 4 hours.
 
 ### Phase 5 — Coordinated amplification detection
