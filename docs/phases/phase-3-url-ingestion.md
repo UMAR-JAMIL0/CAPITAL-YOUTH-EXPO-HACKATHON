@@ -1,11 +1,31 @@
 # Phase 3 — URL Parsing and Low-Volume ScrapeBadger Ingestion
 
-Status: Planned
+Status: Ready to implement
 Baseline estimate: 4 focused hours plus 1 hour contingency
 Owner: Solo developer
 Depends on: Phase 2 foundation implemented; contracts, Supabase admin client, session helper, report repository, and migration 0001 exist
 Paid ScrapeBadger calls in automated tests: 0
 Primary outputs: URL parser, normalized ScrapeBadger source adapter, persistent source cache, post/profile orchestration route, partial-data handling, and fixture-based tests
+
+## 0. Current Phase 2 integration baseline
+
+Implement against the files that now exist:
+
+- `lib/contracts/source.ts` owns Zod schemas for normalized source data.
+- `lib/contracts/reports.ts` owns report input/status types and maps database rows to camelCase at the repository boundary.
+- `lib/contracts/analysis.ts` owns the six feature names and result statuses.
+- `lib/server/env.ts` is the only environment access boundary.
+- `lib/server/session.ts` resolves the HttpOnly `analysis_session_id` cookie.
+- `lib/server/supabase-admin.ts` provides the server-only Supabase client.
+- `lib/repositories/reports.ts` creates reports, six feature placeholders, session-scoped reads, and scoped events.
+- `lib/scrapebadger.ts` is the low-level provider client.
+- `lib/scrapebadger-safe.ts` provides in-memory cache and paid-call budget protection for tests and small jobs.
+
+Phase 3 must not bypass these boundaries. Add the persistent source cache beside the report repository; do not put source-cache rows inside `analysis_reports` JSONB.
+
+Important normalization rule: ScrapeBadger fixtures contain empty strings for some profile URLs and banners. Convert empty strings to `null` before parsing `normalizedMediaSchema` or `normalizedAccountSchema`; do not loosen the shared Phase 2 schemas just to accept provider noise.
+
+Important URL rule: the existing `parseXUrl` helper in `lib/scrapebadger.ts` is a provider helper and is not sufficient as the public request validator. Create a stricter `lib/ingestion/url.ts` parser for request validation, length limits, reserved-route rejection, credentials rejection, and canonicalization.
 
 ## 1. Purpose
 
@@ -32,6 +52,8 @@ Phase 3 is complete when the application can:
 
 Use the server-side ScrapeBadger client and safe wrapper from Phase 1. Do not call the official X API directly and do not scrape X pages in this phase.
 
+Before wiring live mode, add a `createScrapeBadgerSource()` factory that reads `getServerEnv()` and returns an adapter with the same methods used by fixture mode. Tests inject a fake source; they do not set a real provider key or call the network.
+
 ### Post request sequence
 
 1. Parse the tweet ID.
@@ -40,12 +62,12 @@ Use the server-side ScrapeBadger client and safe wrapper from Phase 1. Do not ca
 4. Normalize the tweet and embedded author.
 5. Call retweeters once, with the verified ten-item bound.
 6. Call advanced search once with query_type Latest and count 10 when the post has a usable phrase.
-7. Call user-by-username only as an author fallback when the detail response lacks a complete author.
+7. Call user-by-username only as an author fallback when the detail response lacks a complete author. If the detail response already contains `user_id` and `username`, do not spend this call merely to refresh counts.
 8. Never follow next_cursor automatically.
 9. Truncate over-returned lists locally to ten items after recording the provider count.
 10. Store the complete validated normalized result in the source cache.
 
-Maximum paid calls for a post job: four. Normal path: tweet detail, retweeters, advanced search. Author lookup is a fallback and must not exceed the central budget.
+Maximum paid calls for a post job: four. Normal path: tweet detail, retweeters, advanced search. The author lookup fallback is allowed only when the normal path has used at most two paid calls; otherwise mark the author as partial and continue. This prevents fallback logic from exceeding the central budget.
 
 ### Profile request sequence
 
@@ -60,7 +82,7 @@ Maximum paid calls for a profile job: two.
 
 ### Account preflight
 
-Use /v1/account/me only through a five-minute server cache. It is free but still consumes request-rate capacity. Stop new paid work when total balance is below SCRAPEBADGER_MIN_CREDITS_REQUIRED.
+Use /v1/account/me only through a five-minute server cache. It is free but still consumes request-rate capacity. Pass the normalized account payload to `ScrapeBadgerClient.assertCreditSafety()` before starting paid work; stop new paid work when total balance is below `SCRAPEBADGER_MIN_CREDITS_REQUIRED`.
 
 If account status is unavailable but source cache can satisfy the request, serve the cache. If neither account status nor source data exists, return a safe provider-unavailable result.
 
@@ -129,6 +151,8 @@ Tweet detail mapping:
 - user_mentions screen_name or username to mention strings.
 - conversation_id, quoted_status_id, in_reply_to_status_id to relationship IDs.
 
+Convert provider date strings such as `Tue Jan 26 19:03:55 +0000 2021` to ISO-8601 before Zod parsing. If a date cannot be parsed, set it to `null` and add a limitation; do not pass provider-local date strings into the Phase 2 `.datetime()` schemas.
+
 Decode HTML entities in text once. Preserve source URLs. Do not invent timestamps, counts, labels, or media URLs.
 
 User profile mapping:
@@ -138,6 +162,18 @@ User profile mapping:
 - created_at_datetime with created_at fallback.
 - followers_count, following_count, tweet_count, listed_count.
 - verified, verified_type, is_blue_verified, protected.
+
+Prefer `created_at_datetime` when present because it is already ISO-like. Normalize both provider date formats through one `toIsoOrNull` helper.
+
+Mapping helpers must be pure functions with no network access:
+
+    mapUser(raw, sourceRole): NormalizedAccount
+    mapMedia(raw): NormalizedMedia
+    mapTweet(raw, sourceRoleForAuthor): NormalizedTweet
+    mapTweetDetail(raw, meta): NormalizedPostResult
+    mapProfile(raw, latestTweets, meta): NormalizedProfileResult
+
+Use finite-number checks before mapping numeric fields. Preserve `0` as a real value and treat only `null`, `undefined`, and empty strings as missing. Convert empty provider URLs/banners to `null` before Zod parsing.
 
 Retweeter mapping:
 
@@ -192,6 +228,8 @@ Create lib/repositories/source-cache.ts:
     touchSourceCache(cacheKey)
     deleteExpiredSourceCache(limit)
 
+The repository must map database rows to a typed cache record and parse `normalized_result`, `source_meta`, and `coverage` with the Phase 2 schemas before returning them. A malformed or contract-version-mismatched cache row is a cache miss and must not be sent to the browser.
+
 Rules:
 
 - Cache only validated normalized results.
@@ -200,6 +238,7 @@ Rules:
 - Cache hits do not consume paid-call budget.
 - Expired entries are misses.
 - Never store API keys, cookies, raw authorization headers, or full raw errors.
+- Store only normalized result JSON, safe source metadata, coverage, limitations, and numeric credit usage. Do not store provider headers as an unfiltered object.
 
 Recommended keys:
 
@@ -265,6 +304,8 @@ Profile status rules:
 
 Create app/api/analyze/route.ts.
 
+Add `app/api/reports/[reportId]/route.ts` in the same phase. It reads the report through `getReportForSession(reportId, sessionId)` and returns only the stored report summary, feature placeholder statuses, source metadata, coverage, limitations, and safe progress events. It must return 404 for another session's report and must never serialize raw `analysis_reports.source_meta` fields that contain provider-specific payloads.
+
 Request body:
 
     { url: string }
@@ -281,8 +322,6 @@ Rules:
 - Return 200 with status partial when core data exists but optional operations fail.
 
 Response contains reportId, inputType, status, coverage, limitations, paidCallsMade, cachedOperations, completedOperations, and failedOperations. It never contains raw ScrapeBadger responses, headers, keys, service-role values, or stack traces.
-
-Ensure GET /api/reports/:reportId returns stored source metadata and coverage for the current session only.
 
 ## 8. Fixture mode
 
@@ -306,6 +345,8 @@ Fixture mapping:
 
 No paid ScrapeBadger call is allowed in automated tests. Live verification remains a manual authorized operation.
 
+Use `vitest.config.ts` server shims for `server-only` and `next/server`; do not import a real provider key in tests. Add a fake `SocialDataSource`/fake cache rather than mocking the network at every test site.
+
 URL tests cover accepted variants, canonicalization, reserved-route rejection, unsupported hosts, invalid IDs/usernames, and input-size limits.
 
 Normalization tests cover tweet, user, retweeter, latest-tweets, and search fixtures; HTML entity decoding; URL/hashtag/mention mapping; missing media/author limitations; and invalid-shape rejection.
@@ -315,6 +356,15 @@ Cache tests cover first write, identical cache hit with zero provider calls, exp
 Orchestration tests cover post/profile call order, author fallback, search skip when no phrase exists, optional failures producing partial status, 402/429 cache fallback, duplicate in-flight jobs, pending feature placeholders, and secret-free progress events.
 
 API tests cover valid post/profile requests, invalid bodies, server-owned session IDs, raw-data exclusion, and safe error mapping.
+
+Add explicit tests for:
+
+- empty provider URL strings becoming `null` before Zod parsing;
+- `0` counts surviving normalization;
+- snake_case report rows becoming the Phase 2 camelCase `ReportRecord` shape;
+- invalid or stale source-cache rows being treated as misses;
+- another session receiving 404 from the report route;
+- no `x-api-key` or provider headers appearing in report JSON or report events.
 
 Run:
 
@@ -330,7 +380,7 @@ If available, run supabase db lint and supabase db reset.
 
 ### 0:00–0:35 — URL parser and request validation
 
-Implement parser, canonicalization, reserved-route checks, request schema, and route input handling. Test malformed bodies and URL variants.
+Implement parser, canonicalization, reserved-route checks, request schema, and route input handling. First confirm Phase 2's environment/session/repository imports compile. Test malformed bodies and URL variants.
 
 ### 0:35–1:35 — Normalizers and fixture mode
 
@@ -346,7 +396,7 @@ Implement the ScrapeBadger source adapter, post/profile call sequences, account-
 
 ### 3:15–3:45 — API route and report read
 
-Connect POST /api/analyze to the session helper and report repository. Ensure GET report returns only normalized source summaries.
+Connect POST /api/analyze and GET /api/reports/[reportId] to the session helper and report repository. Ensure GET report returns only normalized source summaries and maps another session to 404.
 
 ### 3:45–4:00 — Verification and checkpoint
 
@@ -360,6 +410,7 @@ Run static checks, security audit, and all fixture tests. Write docs/phase-3-res
 - lib/repositories/source-cache.ts
 - supabase/migrations/0002_source_cache.sql
 - app/api/analyze/route.ts
+- app/api/reports/[reportId]/route.ts
 - Updated GET /api/reports/:reportId
 - Fixture-mode source adapter
 - Normalization and orchestration tests
