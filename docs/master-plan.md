@@ -143,7 +143,9 @@ Estimated effort: 4 hours.
 
 Build the author/reposter graph, calculate content/time/account similarity signals, form clusters, and apply the configurable minimum-count and ratio threshold.
 
-Estimated effort: 4 hours.
+Detailed plan: docs/phases/phase-5-coordinated-amplification-detection.md
+
+Estimated effort: 5–7 focused hours plus contingency.
 
 ### Phase 6 — Narrative evolution tracking
 
