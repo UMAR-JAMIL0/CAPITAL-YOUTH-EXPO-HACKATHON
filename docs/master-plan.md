@@ -127,6 +127,8 @@ Estimated effort: 3 hours.
 
 Support post and profile URLs, call the minimum ScrapeBadger endpoints, normalize responses, cache results, enforce paid-call/item budgets, and return explicit partial-data states.
 
+Detailed plan: docs/phases/phase-3-url-ingestion.md
+
 Estimated effort: 4 hours.
 
 ### Phase 4 — Automated account behavior detection
