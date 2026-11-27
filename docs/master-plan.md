@@ -1,7 +1,7 @@
 # X Integrity Investigation Website — Master Implementation Plan
 
 Status: Approved planning baseline — ScrapeBadger REST integration
-Last updated: 27 November 2026
+Last updated: 28 November 2026
 Primary stack: Next.js + Supabase
 Initial delivery constraint: one developer, approximately 36 hours for the prototype
 Data acquisition variant: server-side ScrapeBadger Twitter/X REST API with local result caching
@@ -13,11 +13,12 @@ Build a website where a user pastes an X post URL or profile URL and receives a 
 1. Claim verification
 2. Narrative evolution tracking
 3. Automated account behavior detection
-4. Coordinated amplification detection
-5. Image deepfake assessment
-6. Image reuse detection
+4. Coordinated amplification and actual-trend assessment
+5. Coordinated post-boost assessment
+6. Image deepfake assessment
+7. Image reuse detection
 
-The product must describe account and media results as likelihoods or assessments. It must not claim that an account is definitely a bot, that an image is definitely a deepfake, or that a post is definitely propaganda based only on public behavioral signals.
+The product must describe account, narrative, coordination, and media results as likelihoods or assessments. It must not claim that an account is definitely a bot, that a narrative is definitely organic or manipulated, that a post is definitely coordinated or artificially boosted, that an image is definitely a deepfake, or that a post is definitely propaganda based only on public behavioral signals.
 
 ## Data acquisition decision
 
@@ -29,10 +30,9 @@ Prototype limits:
 
 - One user-triggered analysis job at a time.
 - One tweet-detail call per canonical post unless a cached result exists.
-- One retweeter page with a maximum of 10 returned users for the demo.
-- One advanced-search page with a maximum of 10 returned tweets.
-- One user-profile call and one latest-tweets page for a profile submission.
-- Maximum 4 paid ScrapeBadger calls per analysis job.
+- Default demo evidence depth starts with one retweeter page and one related-search page, but the caller may request additional documented pages or endpoint families.
+- The application does not enforce a universal ScrapeBadger request or item ceiling; caller parameters, provider limits, credits, and rate-limit state remain authoritative and are recorded in the audit.
+- A user-profile call and latest-tweets page are the default profile workflow, with optional enrichment when explicitly selected.
 - Account and quota checks use the free `/v1/account/me` endpoint.
 - Cache successful results by canonical request for 24 hours.
 - Development uses saved fixtures after the first successful response.
@@ -76,7 +76,7 @@ Official documentation:
 
 1. Parse the post ID.
 2. Retrieve the post, author, media, reposting users, and related public posts.
-3. Run all six analysis modules independently.
+3. Run all seven analysis modules independently, with explicit unavailable states for unsupported input types or missing evidence.
 4. Save the report in Supabase.
 5. Present the animated investigation canvas.
 
@@ -96,7 +96,9 @@ Official documentation:
 - The graph animates into view while analysis runs.
 - Claim evidence appears as source-linked cards.
 - Narrative evolution appears as a timeline.
+- Narrative authenticity appears as a comparison between broad-trend and coordinated-amplification evidence.
 - Coordination appears as clusters and relationship edges.
+- Post boost appears as a factor panel showing timing, participant overlap, content templating, account context, and metric coverage.
 - Deepfake and image reuse appear as media assessment panels.
 - Final status uses careful labels such as Low signals, Mixed signals, Elevated automation signals, Elevated coordination signals, or Insufficient data.
 
@@ -139,13 +141,13 @@ Detailed plan: docs/phases/phase-4-account-behavior-detection.md
 
 Estimated effort: 4 hours.
 
-### Phase 5 — Coordinated amplification detection
+### Phase 5 — Narrative trend authenticity, coordinated amplification, and post boost
 
-Build the author/reposter graph, calculate content/time/account similarity signals, form clusters, and apply the configurable minimum-count and ratio threshold.
+Compare evidence for a broad actual trend against evidence for coordinated amplification, build the author/reposter and engagement-surface graph, and add a separate post-level coordinated-boost assessment using timing, content, participant overlap, account context, metrics, and optional trend snapshots.
 
-Detailed plan: docs/phases/phase-5-coordinated-amplification-detection.md
+Detailed plan: docs/phases/phase-5-narrative-trend-and-post-boost.md
 
-Estimated effort: 5–7 focused hours plus contingency.
+Estimated effort: 9–12 focused hours plus contingency.
 
 ### Phase 6 — Narrative evolution tracking
 
@@ -211,21 +213,18 @@ Keep the provider replaceable behind a normalized interface:
 
 Every result must include `source`, `canonicalUrl`, `fetchedAt`, `cacheKey`, `coverage`, `creditsUsed`, `rateLimit`, and `limitations`. ScrapeBadger keys must never reach the client or fixtures.
 
-### Low-volume ScrapeBadger budget
+### ScrapeBadger budget and cache policy
 
-Default prototype limits:
+The prototype uses a default low-volume evidence profile for predictable demos, but it does not enforce a universal application-side request or item ceiling. A caller may explicitly request additional documented endpoint pages or item counts. The server must preserve those parameters, check provider balance and rate-limit state, and record the actual result.
 
-- One analysis job at a time.
-- Maximum 4 paid ScrapeBadger calls per job.
-- One tweet-detail call per post.
-- One retweeter page capped at 10 users.
-- One advanced-search page capped at 10 tweets.
-- One profile call plus one latest-tweets page for profile input.
-- 24-hour local cache for successful responses.
-- No automatic paid retries or pagination.
+- One user-triggered analysis job at a time by default.
+- One tweet-detail call per canonical post unless a matching cache entry exists.
+- Retweeter, reply, quote, search, trend, and enrichment pages are caller-selected.
+- 24-hour local cache for successful responses, with immutable Phase 5 snapshots.
+- No automatic paid retries or cursor pagination.
 - Use fixtures for UI and analysis development after the first verified response.
 
-The client must record `X-Credits-Used`, `X-RateLimit-Remaining`, `X-RateLimit-Limit`, and `X-RateLimit-Reset` when present. Stop before the remaining credit balance or request budget is unsafe.
+The client must record `X-Credits-Used`, `X-RateLimit-Remaining`, `X-RateLimit-Limit`, and `X-RateLimit-Reset` when present. Stop only when provider balance, provider rate limits, or an explicit user-selected budget makes the requested operation unsafe.
 
 ### Main routes
 

@@ -1,4 +1,6 @@
-# Phase 5 — Coordinated Amplification Detection
+# Phase 5 — Coordinated Amplification Detection (Superseded)
+
+> This document is retained as the original graph-only plan. The active plan is [Phase 5 — Narrative Trend Authenticity, Coordinated Amplification, and Post Boost Assessment](phase-5-narrative-trend-and-post-boost.md), which adds actual-trend comparison, endpoint coverage, immutable snapshots, and a separate coordinated post-boost assessment.
 
 Status: Planned
 Baseline estimate: 5–7 focused hours for the solo prototype, plus 1 hour contingency
