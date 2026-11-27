@@ -119,6 +119,8 @@ Estimated effort: 2 hours.
 
 Create the Next.js project, TypeScript configuration, Supabase schema, environment-variable handling, shared Zod schemas, analysis result contracts, and server/client boundaries.
 
+Detailed plan: docs/phases/phase-2-application-foundation.md
+
 Estimated effort: 3 hours.
 
 ### Phase 3 — URL parsing and low-volume ScrapeBadger ingestion
