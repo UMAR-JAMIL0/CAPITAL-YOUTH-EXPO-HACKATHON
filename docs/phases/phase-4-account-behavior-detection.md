@@ -564,3 +564,204 @@ Do not add definitive bot/human labels, propaganda labels, private-data collecti
 | Large visual payload | Medium | Store compact account signals and measure before adding tables |
 | Red color implies certainty | High | Pair color with labels, confidence, and limitations |
 
++
+## Official ScrapeBadger endpoint audit and revised account-check plan
+
+Official sources checked 28 November 2026:
+
+- https://docs.scrapebadger.com/_llms/twitter.txt
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-by-username.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-tweets.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-followers.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-following.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-latest-followers.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-latest-following.md
+- https://docs.scrapebadger.com/api-reference/endpoint/users/get-user-mentions.md
+- https://docs.scrapebadger.com/api-reference/endpoint/tweets/get-tweet-retweeters.md
+- https://docs.scrapebadger.com/api-reference/endpoint/tweets/get-tweet-detail.md
+- https://docs.scrapebadger.com/api-reference/endpoint/tweets/advanced-search.md
+- https://docs.scrapebadger.com/credits-and-pricing.md
+- https://docs.scrapebadger.com/rate-limits.md
+
+ScrapeBadger uses the x-api-key header and returns provider-specific credit and rate-limit information. Twitter/X calls are billed as one base credit plus one credit per returned item. Responses are fresh and uncached by ScrapeBadger, so our local source cache remains required. The account feature must record actual calls, returned-item counts, credits, cursors, and coverage. It must not treat 401, 402, 403, 404, or 429 errors as bot evidence.
+
+### Endpoint matrix
+
+| Endpoint | Output documented by ScrapeBadger | Evidence available | Phase 4 use |
+|---|---|---|---|
+| GET /v1/twitter/users/{username}/by_username | One UserData object: id, username, name, description, location, URL, images, followers/following, tweet/list/media counts, verification, blue verification, created_at, created_at_datetime, protected, pinned IDs, relationship metadata | Profile age, completeness, audience ratios, public context | Required core call |
+| GET /v1/twitter/users/{username}/latest_tweets | TweetsResponse: data array of TweetData plus next_cursor | Text, timestamps, URLs, hashtags, mentions, media, retweet/quote/reply flags, metrics, source, edit metadata | Required core activity/content call |
+| GET /v1/twitter/users/{username}/followers | UsersResponse: data array of UserData plus next_cursor | Audience profile distribution, account-age distribution, profile similarity, verification distribution | Optional extended network evidence |
+| GET /v1/twitter/users/{username}/followings | UsersResponse: data array of UserData plus next_cursor | Following network concentration, repeated target groups, account similarity | Optional extended network evidence |
+| GET /v1/twitter/users/{username}/latest_followers | UsersResponse plus next_cursor; documentation describes up to 200 users per page | Recent follower account-age and profile burst patterns | Optional temporal audience evidence |
+| GET /v1/twitter/users/{username}/latest_following | UsersResponse plus next_cursor; documentation describes up to 200 users per page | Recent following burst and target-cluster patterns | Optional temporal network evidence |
+| GET /v1/twitter/users/{username}/mentions | TweetsResponse, count 1–100, optional cursor | Mention templates, interaction diversity, mention timing | Optional interaction evidence |
+| GET /v1/twitter/tweets/tweet/{tweet_id}/retweeters | UsersResponse plus next_cursor | Profiles of accounts that spread the submitted post | Required for post-level account set when available |
+| GET /v1/twitter/tweets/tweet/{tweet_id} | TweetData with author, text, time, metrics, media, entities, relationship IDs, edits, source | Anchor post and original author | Required post anchor |
+| GET /v1/twitter/tweets/advanced_search | Tweet results plus next_cursor; query_type Top/Latest/Media and count | Comparable public posts and context | Optional; never an account truth source |
+| GET /v1/account/me | Credits, tier, rate limit | Provider availability only | Preflight; never behavior evidence |
+
+UserData required fields are id, username, name, and created_at. Optional fields include description, location, URL, profile image/banner, followers_count, following_count, tweet_count, listed_count, favourites_count, media_count, verified, verified_type, is_blue_verified, protected, created_at_datetime, pinned_tweet_ids, and relationship metadata.
+
+TweetsResponse contains data and next_cursor. TweetData includes id, text/full_text, created_at, lang, author fields, engagement metrics, media, URLs, hashtags, mentions, reply/quote/retweet relationships, edit history, cards, and source. UsersResponse contains data and next_cursor.
+
+### Account-analysis modes
+
+Core mode:
+
+1. Profile lookup.
+2. Latest-tweets lookup with caller-selected cursor/count parameters.
+3. Profile, activity, and content signals.
+4. Return an assessment with coverage and confidence.
+
+Post-spread mode:
+
+1. Tweet detail.
+2. Retweeters.
+3. Original author assessment.
+4. Retweeter profile assessments from returned UserData.
+5. Related tweets for cross-account context when available.
+
+Extended mode:
+
+1. Profile and timeline.
+2. Mentions.
+3. Followers and/or following.
+4. Latest followers and/or latest following.
+5. Audience/network evidence separated from core behavior score.
+
+Extended mode is user-selected or explicitly requested by the calling workflow. The application does not impose a paid-call or item-count ceiling; it passes caller-supplied cursor/count/maxItems parameters through, records provider cost, and uses local caching.
+
+### Evidence categories
+
+An account receives a reliable score only when evidence is available from multiple categories:
+
+1. Profile metadata: age, completeness, counts, verification/context.
+2. Activity: timestamps, interval variation, bursts, observed volume.
+3. Content: duplicate text, repeated URLs/media, template reuse.
+4. Interaction: mentions, replies, quotes, repost/original-content mix.
+5. Audience/network: followers, following, recent follower/following samples.
+
+Profile lookup alone is never enough for a high automation-likelihood result.
+
+### Concrete signal criteria
+
+Positive signals:
+
+- Account age under 30 days combined with at least one independent activity/content/network signal.
+- Very low follower count with unusually high tweet count when both fields are present.
+- Sparse/default-like profile combined with behavioral evidence.
+- Four or more comparable posts with unusually regular intervals.
+- Repeated normalized text, URLs, or media across multiple posts.
+- Repeated mention templates or low interaction diversity across several posts.
+- Multiple analyzed accounts with near-duplicate text, aligned burst timing, or similar creation windows. These are context signals and must not alone imply common control.
+
+Context or counter-signals:
+
+- Long account age.
+- Complete profile.
+- Established audience or list count.
+- Verification or blue verification.
+- High volume alone.
+- Reposting alone.
+
+None of these fields proves human operation or automation.
+
+### Classification criteria
+
+High automation likelihood requires all of:
+
+- At least two independent evidence categories.
+- At least one activity, content, interaction, or audience/network signal.
+- Confidence at least 0.55.
+- At least two positive signals, with one from a non-profile category.
+- No invalid or contradictory underlying data.
+
+Medium automation likelihood requires two positive/context signals but insufficient category breadth or confidence for high.
+
+Low automation likelihood requires at least two categories with adequate coverage, no strong positive automation pattern, and confidence at least 0.55.
+
+Unclear is mandatory when:
+
+- Only profile metadata is available.
+- Fewer than four comparable timeline posts are available.
+- The account is protected or the relevant endpoint failed.
+- The only evidence is newness, verification, follower ratio, retweeting, missing banner, or follower count.
+- Confidence is below 0.35.
+
+Low likelihood must never be rendered as Human.
+
+### Scoring and confidence
+
+Use versioned ruleset account_behavior_v1. Score 0–100; confidence 0–1.
+
+Initial weight budgets:
+
+| Category | Weight |
+|---|---:|
+| Profile | 30 |
+| Activity | 30 |
+| Content | 25 |
+| Interaction/network context | 15 |
+| Total | 100 |
+
+Missing signals reduce confidence and coverage; they do not become positive or negative evidence. Suggested bands: 0–29 low likelihood, 30–59 medium likelihood, 60–100 high likelihood, with unclear overriding any band when confidence or category requirements fail.
+
+### Acceptance test matrix
+
+| Test | Setup | Expected result |
+|---|---|---|
+| A-BOT-01 | Valid UserData profile | All documented fields normalize; empty strings become null; dates become ISO |
+| A-BOT-02 | Four or more timeline posts | Timestamps, text, URLs, mentions, media, and retweet/quote flags normalize |
+| A-BOT-03 | One or two posts only | No cadence classification; confidence reduced; unclear allowed/required |
+| A-BOT-04 | UsersResponse with cursor | Followers/following/retweeter profiles normalize and cursor is preserved |
+| A-BOT-05 | Latest follower/following page | Temporal network evidence is marked contextual and page-scoped |
+| A-BOT-06 | Mentions TweetsResponse | Mention templates and interaction timing normalize; caller count/cursor preserved |
+| A-BOT-07 | 401/402/429 mock | Coverage limitation recorded; no positive bot signal created |
+| A-BOT-08 | Repeat request | Local cache hit; no duplicate provider call |
+| A-BOT-09 | Malformed UserData/TweetData | Safe unavailable/unclear result; invalid payload not cached |
+| A-BOT-10 | Caller count 250 or maxItems 75 | Request passes through; no app-side four/ten ceiling |
+
+### Classification acceptance cases
+
+High-likelihood synthetic case: recent account, sparse profile, four regular posts, repeated text or URL, low interaction diversity, and one network/context signal. Expected high-likelihood label, confidence at least 0.55, at least two categories, and no Bot/Propaganda wording.
+
+Low-likelihood synthetic case: established account, complete profile, varied timestamps, varied original text/URLs, broad interactions, and no repeated burst. Expected low-likelihood label with confidence at least 0.55.
+
+Unclear synthetic case: only profile metadata, one or two posts, no network sample, no repeated content. Expected unclear label, confidence below 0.35, and insufficient_behavioral_sample limitation.
+
+High-volume human guard case: established account with many varied posts and irregular timing. Volume alone must not produce high likelihood.
+
+False-positive guards: verification alone, account age alone, low follower count alone, retweeting alone, repeated hashtag alone, news headlines alone, high following/follower ratio alone, and missing banner alone must not produce high likelihood.
+
+### Evaluation protocol
+
+Prepare at least 20 manually reviewed accounts covering likely automated, likely human-operated, unclear, organizations, news accounts, parody accounts, high-volume people, new accounts, and repost-heavy users.
+
+Record labels separately from model output, endpoint coverage, pages analyzed, and provider limitations. Report high-likelihood precision/recall, unclear coverage rate, confidence calibration, and false-positive examples. Do not tune and report on the same examples without stating the limitation.
+
+### Implementation changes
+
+- Add optional ScrapeBadger methods for followers, following, latest followers, latest following, and mentions.
+- Add normalized UsersResponse and TweetsResponse adapters where needed.
+- Preserve caller cursor/count/maxItems and cache by complete parameter set.
+- Add pure profile, activity, content, interaction, and network signal modules.
+- Add versioned account_behavior result schema.
+- Add accounts upsert and analysis_results update methods.
+- Extend GET /api/reports/[reportId] with accountBehavior.
+- Keep all analysis functions provider-free and test them with fixtures.
+
+### Revised exit criteria
+
+- Every endpoint used by the feature has a documented path, parameters, output shape, and test.
+- Core account analysis works with profile plus timeline only.
+- Extended follower/following/mention evidence is explicit and page-scoped.
+- No application-side ScrapeBadger request or item cap is introduced.
+- Every score contains signals, evidence, confidence, coverage, and limitations.
+- High automation likelihood requires two independent evidence categories and confidence at least 0.55.
+- Unclear is returned for small or incomplete samples.
+- All false-positive guards pass.
+- No account is labeled definitively bot, human, malicious, or propaganda.
+- Automated tests make zero ScrapeBadger calls.
+- Results are recorded in docs/phase-4-results.md and pushed to GitHub.
+
