@@ -1,0 +1,90 @@
+{
+  "meta": {
+    "endpoint": "/v1/twitter/tweets/tweet/1354143047324299264",
+    "status": 200,
+    "credits_used": [
+      "1"
+    ],
+    "rate_limit_limit": [
+      "5"
+    ],
+    "rate_limit_remaining": [
+      "4"
+    ],
+    "rate_limit_reset": [
+      "1795808739"
+    ],
+    "fetched_at": "2026-11-27T19:44:38.9116197Z"
+  },
+  "data": {
+    "id": "1354143047324299264",
+    "text": "Academics are one of the biggest groups using the #TwitterAPI to research what’s happening. Their work helps make the world (&amp; Twitter) a better place, and now more than ever, we must enable more of it. \nIntroducing 🥁 the Academic Research product track!\nhttps://t.co/nOFiGewAV2",
+    "full_text": "Academics are one of the biggest groups using the #TwitterAPI to research what’s happening. Their work helps make the world (&amp; Twitter) a better place, and now more than ever, we must enable more of it. \nIntroducing 🥁 the Academic Research product track!\nhttps://t.co/nOFiGewAV2",
+    "created_at": "Tue Jan 26 19:03:55 +0000 2021",
+    "lang": "en",
+    "user_id": "2244994945",
+    "username": "XDevelopers",
+    "user_name": "Developers",
+    "user_profile_image_url": "https://pbs.twimg.com/profile_images/1683501992314798080/xl1POYLw_normal.jpg",
+    "user_description": "The voice of the X Dev team and your official source for updates, news, and events, related to the X API.",
+    "user_location": "127.0.0.1",
+    "user_url": "https://t.co/NIwHVIVyrN",
+    "user_followers_count": 695899,
+    "user_following_count": 770,
+    "user_tweet_count": 4390,
+    "user_verified": false,
+    "user_is_blue_verified": true,
+    "user_created_at": "Sat Dec 14 04:35:55 +0000 2013",
+    "favorite_count": 2558,
+    "retweet_count": 900,
+    "reply_count": 110,
+    "quote_count": 324,
+    "view_count": null,
+    "bookmark_count": 474,
+    "favorited": false,
+    "retweeted": false,
+    "bookmarked": false,
+    "possibly_sensitive": false,
+    "is_quote_status": false,
+    "is_retweet": false,
+    "conversation_id": "1354143047324299264",
+    "in_reply_to_status_id": null,
+    "in_reply_to_user_id": null,
+    "in_reply_to_screen_name": null,
+    "display_text_range": [
+      0,
+      282
+    ],
+    "media": [],
+    "urls": [
+      {
+        "url": "https://t.co/nOFiGewAV2",
+        "expanded_url": "https://blog.twitter.com/developer/en_us/topics/tips/2021/enabling-the-future-of-academic-research-with-the-twitter-api.html",
+        "display_url": "blog.twitter.com/developer/en_u…",
+        "unwound_url": null
+      }
+    ],
+    "hashtags": [
+      {
+        "text": "TwitterAPI",
+        "indices": null
+      }
+    ],
+    "user_mentions": [],
+    "poll": null,
+    "place": null,
+    "quoted_status_id": null,
+    "retweeted_status_id": null,
+    "edit_tweet_ids": [
+      "1354143047324299264"
+    ],
+    "editable_until_msecs": "1611689635900",
+    "edits_remaining": "5",
+    "is_edit_eligible": true,
+    "has_card": true,
+    "thumbnail_url": null,
+    "thumbnail_title": null,
+    "has_community_notes": false,
+    "source": null
+  }
+}

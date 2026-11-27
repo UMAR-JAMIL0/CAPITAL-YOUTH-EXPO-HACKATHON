@@ -1,0 +1,190 @@
+export type ScrapeBadgerRateLimit = {
+  limit: number | null;
+  remaining: number | null;
+  resetAt: string | null;
+  retryAfterSeconds: number | null;
+};
+
+export type ScrapeBadgerResponse<T> = {
+  data: T;
+  status: number;
+  creditsUsed: number | null;
+  rateLimit: ScrapeBadgerRateLimit;
+};
+
+export type ScrapeBadgerClientOptions = {
+  apiKey: string;
+  baseUrl?: string;
+  maxPaidCalls?: number;
+  maxItemsPerList?: number;
+  minCreditsRequired?: number;
+  fetchImpl?: typeof fetch;
+};
+
+export class ScrapeBadgerError extends Error {
+  readonly status: number;
+  readonly endpoint: string;
+  readonly body: unknown;
+  readonly rateLimit: ScrapeBadgerRateLimit;
+
+  constructor(args: { status: number; endpoint: string; body: unknown; rateLimit: ScrapeBadgerRateLimit }) {
+    const detail =
+      typeof args.body === "object" &&
+      args.body !== null &&
+      "detail" in args.body &&
+      typeof args.body.detail === "string"
+        ? args.body.detail
+        : "ScrapeBadger request failed with HTTP " + args.status;
+    super(detail);
+    this.name = "ScrapeBadgerError";
+    this.status = args.status;
+    this.endpoint = args.endpoint;
+    this.body = args.body;
+    this.rateLimit = args.rateLimit;
+  }
+}
+
+export type TweetUrlParts =
+  | { kind: "post"; tweetId: string; canonicalUrl: string }
+  | { kind: "profile"; username: string; canonicalUrl: string };
+
+const DEFAULT_BASE_URL = "https://scrapebadger.com";
+
+function parseNumber(value: string | null): number | null {
+  if (value === null || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readRateLimit(headers: Headers): ScrapeBadgerRateLimit {
+  const reset = parseNumber(headers.get("X-RateLimit-Reset"));
+  return {
+    limit: parseNumber(headers.get("X-RateLimit-Limit")),
+    remaining: parseNumber(headers.get("X-RateLimit-Remaining")),
+    resetAt: reset === null ? null : new Date(reset * 1000).toISOString(),
+    retryAfterSeconds: parseNumber(headers.get("Retry-After")),
+  };
+}
+
+function readCreditsUsed(headers: Headers): number | null {
+  return parseNumber(headers.get("X-Credits-Used"));
+}
+
+function asQuery(params: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const encoded = query.toString();
+  return encoded ? "?" + encoded : "";
+}
+
+export class ScrapeBadgerClient {
+  private readonly apiKey: string;
+  private readonly baseUrl: string;
+  private readonly maxPaidCalls: number;
+  private readonly maxItemsPerList: number;
+  private readonly minCreditsRequired: number;
+  private readonly fetchImpl: typeof fetch;
+  private paidCalls = 0;
+
+  constructor(options: ScrapeBadgerClientOptions) {
+    if (!options.apiKey.trim()) throw new Error("SCRAPEBADGER_API_KEY is required on the server");
+    this.apiKey = options.apiKey;
+    this.baseUrl = (options.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.maxPaidCalls = options.maxPaidCalls ?? 4;
+    this.maxItemsPerList = options.maxItemsPerList ?? 10;
+    this.minCreditsRequired = options.minCreditsRequired ?? 50;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  get paidCallCount(): number {
+    return this.paidCalls;
+  }
+
+  resetJobBudget(): void {
+    this.paidCalls = 0;
+  }
+
+  async getAccountInfo(): Promise<ScrapeBadgerResponse<unknown>> {
+    return this.request("/v1/account/me", false);
+  }
+
+  async getTweetDetail(tweetId: string | number): Promise<ScrapeBadgerResponse<unknown>> {
+    return this.request("/v1/twitter/tweets/tweet/" + encodeURIComponent(String(tweetId)), true);
+  }
+
+  async getTweetRetweeters(tweetId: string | number, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
+    const query = asQuery({ cursor, _max_items: this.maxItemsPerList });
+    return this.request("/v1/twitter/tweets/tweet/" + encodeURIComponent(String(tweetId)) + "/retweeters" + query, true);
+  }
+
+  async getUserByUsername(username: string): Promise<ScrapeBadgerResponse<unknown>> {
+    return this.request("/v1/twitter/users/" + encodeURIComponent(username.replace(/^@/, "")) + "/by_username", true);
+  }
+
+  async getUserLatestTweets(username: string, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
+    const query = asQuery({ cursor, _max_items: this.maxItemsPerList });
+    return this.request("/v1/twitter/users/" + encodeURIComponent(username.replace(/^@/, "")) + "/latest_tweets" + query, true);
+  }
+
+  async advancedSearch(queryText: string, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
+    const query = asQuery({ query: queryText, query_type: "Latest", cursor, count: this.maxItemsPerList });
+    return this.request("/v1/twitter/tweets/advanced_search" + query, true);
+  }
+
+  assertCreditSafety(accountInfo: unknown): void {
+    if (
+      typeof accountInfo === "object" &&
+      accountInfo !== null &&
+      "total_credits_balance" in accountInfo &&
+      typeof accountInfo.total_credits_balance === "number" &&
+      accountInfo.total_credits_balance < this.minCreditsRequired
+    ) {
+      throw new Error("ScrapeBadger balance is below the configured safety floor of " + this.minCreditsRequired + " credits");
+    }
+  }
+
+  private async request<T>(path: string, paid: boolean): Promise<ScrapeBadgerResponse<T>> {
+    if (paid) {
+      if (this.paidCalls >= this.maxPaidCalls) {
+        throw new Error("ScrapeBadger paid-call budget exhausted (" + this.maxPaidCalls + " calls per job)");
+      }
+      this.paidCalls += 1;
+    }
+
+    const response = await this.fetchImpl(this.baseUrl + path, {
+      method: "GET",
+      headers: { accept: "application/json", "x-api-key": this.apiKey },
+    });
+    const rateLimit = readRateLimit(response.headers);
+    const creditsUsed = readCreditsUsed(response.headers);
+    const text = await response.text();
+    let body: unknown = null;
+    if (text) {
+      try { body = JSON.parse(text); } catch { body = { raw: text }; }
+    }
+    if (!response.ok) {
+      throw new ScrapeBadgerError({ status: response.status, endpoint: path, body, rateLimit });
+    }
+    return { data: body as T, status: response.status, creditsUsed, rateLimit };
+  }
+}
+
+export function parseXUrl(input: string): TweetUrlParts {
+  const url = new URL(input.trim());
+  const host = url.hostname.toLowerCase();
+  if (host !== "x.com" && host !== "www.x.com" && host !== "twitter.com" && host !== "www.twitter.com") {
+    throw new Error("Only x.com and twitter.com URLs are supported");
+  }
+  const postMatch = url.pathname.match(/\/(?:i\/web\/status|[^/]+\/status)\/(\d+)/i);
+  if (postMatch) {
+    return { kind: "post", tweetId: postMatch[1], canonicalUrl: "https://x.com/i/status/" + postMatch[1] };
+  }
+  const profileMatch = url.pathname.match(/^\/?@?([A-Za-z0-9_]{1,15})\/?$/);
+  if (profileMatch && profileMatch[1].toLowerCase() !== "i") {
+    return { kind: "profile", username: profileMatch[1], canonicalUrl: "https://x.com/" + profileMatch[1] };
+  }
+  throw new Error("URL must be an X post URL or public profile URL");
+}
+
