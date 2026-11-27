@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getReportForSession } from "../../../../lib/repositories/reports.ts";
+import { getReportDetailsForSession } from "../../../../lib/repositories/reports.ts";
 import {
   readSessionIdFromCookieHeader,
 } from "../../../../lib/server/session.ts";
@@ -21,7 +21,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
   }
 
   try {
-    const report = await getReportForSession(reportId, sessionId);
+    const report = await getReportDetailsForSession(reportId, sessionId);
     if (!report) return NextResponse.json({ error: "report_not_found" }, { status: 404 });
 
     const response = {
@@ -39,6 +39,10 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       rateLimit: report.rateLimit,
       createdAt: report.createdAt,
       completedAt: report.completedAt,
+      analysisResults: report.analysisResults,
+      accounts: report.accounts,
+      evidenceItems: report.evidenceItems,
+      events: report.events,
     };
     return NextResponse.json(response);
   } catch {

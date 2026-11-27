@@ -1,0 +1,52 @@
+{
+  "replies": {
+    "data": [
+      {
+        "id": "reply-1",
+        "text": "Independent response with context",
+        "created_at": "Wed Nov 25 12:01:00 +0000 2026",
+        "user_id": "user-1",
+        "username": "reader_one",
+        "user_name": "Reader One",
+        "urls": [],
+        "hashtags": [],
+        "user_mentions": [],
+        "media": []
+      }
+    ],
+    "next_cursor": "reply-next"
+  },
+  "quotes": {
+    "data": [
+      {
+        "id": "quote-1",
+        "text": "Quoted with a different explanation",
+        "created_at": "Wed Nov 25 12:03:00 +0000 2026",
+        "user_id": "user-2",
+        "username": "reader_two",
+        "user_name": "Reader Two",
+        "urls": [],
+        "hashtags": [],
+        "user_mentions": [],
+        "media": []
+      }
+    ],
+    "next_cursor": null
+  },
+  "favoriters": {
+    "data": [
+      {
+        "id": "user-3",
+        "username": "reader_three",
+        "name": "Reader Three",
+        "created_at": "Wed Nov 25 12:00:00 +0000 2026"
+      }
+    ],
+    "next_cursor": null
+  },
+  "trends": {
+    "data": [
+      { "name": "Example Topic", "query": "Example Topic", "rank": 1, "tweet_volume": 1200 }
+    ]
+  }
+}

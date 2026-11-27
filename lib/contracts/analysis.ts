@@ -5,6 +5,7 @@ export const featureNameSchema = z.enum([
   "narrative_evolution",
   "account_behavior",
   "coordination",
+  "post_boost",
   "deepfake",
   "image_reuse",
 ]);

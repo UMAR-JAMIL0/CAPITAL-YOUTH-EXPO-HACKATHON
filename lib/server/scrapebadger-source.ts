@@ -24,11 +24,42 @@ export type SourceRequestOptions = {
   count?: number;
 };
 
+export type NormalizedTrendTopic = {
+  name: string;
+  query: string | null;
+  rank: number | null;
+  volume: number | null;
+  category: string | null;
+  woeid: string | null;
+};
+
+export type NormalizedPagedTweets = {
+  tweets: NormalizedTweet[];
+  nextCursor: string | null;
+};
+
+export type NormalizedPagedAccounts = {
+  accounts: NormalizedAccount[];
+  nextCursor: string | null;
+};
+
 export type ScrapeBadgerSourceClient = {
   getTweetDetail(tweetId: string): Promise<ScrapeBadgerResponse<unknown>>;
   getTweetRetweeters(tweetId: string, options?: SourceRequestOptions | string): Promise<ScrapeBadgerResponse<unknown>>;
+  getTweetReplies?: (tweetId: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getTweetQuotes?: (tweetId: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getTweetFavoriters?: (tweetId: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getSimilarTweets?: (tweetId: string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getTweetsByIds?: (tweetIds: string[] | string) => Promise<ScrapeBadgerResponse<unknown>>;
   getUserByUsername(username: string): Promise<ScrapeBadgerResponse<unknown>>;
   getUserLatestTweets(username: string, options?: SourceRequestOptions | string): Promise<ScrapeBadgerResponse<unknown>>;
+  getUsersByIds?: (userIds: string[] | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getUsersByUsernames?: (usernames: string[] | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getUserFollowers?: (username: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getUserFollowing?: (username: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getUserMentions?: (username: string, options?: SourceRequestOptions | string) => Promise<ScrapeBadgerResponse<unknown>>;
+  getTrends?: (options?: { category?: string; count?: number }) => Promise<ScrapeBadgerResponse<unknown>>;
+  getTrendsByLocation?: (woeid: string | number) => Promise<ScrapeBadgerResponse<unknown>>;
   advancedSearch(query: string, options?: SourceRequestOptions | string): Promise<ScrapeBadgerResponse<unknown>>;
 };
 
@@ -252,10 +283,51 @@ export function mapUsersResponse(raw: unknown, sourceRole: "retweeter" | "relate
   return items.map((item) => mapUser(item, sourceRole));
 }
 
+export function nextCursor(raw: unknown): string | null {
+  const record = value(raw);
+  return textOrNull(record.next_cursor ?? record.nextCursor ?? value(record.meta).next_cursor);
+}
+
+export function mapPagedUsersResponse(raw: unknown, sourceRole: "retweeter" | "related" = "retweeter"): NormalizedPagedAccounts {
+  return { accounts: mapUsersResponse(raw, sourceRole), nextCursor: nextCursor(raw) };
+}
+
 export function mapTweetsResponse(raw: unknown): NormalizedTweet[] {
   const record = value(raw);
   const items = Array.isArray(record.data) ? record.data : Array.isArray(record.tweets) ? record.tweets : [];
   return items.map((item) => mapTweet(item, "related"));
+}
+
+export function mapPagedTweetsResponse(raw: unknown): NormalizedPagedTweets {
+  return { tweets: mapTweetsResponse(raw), nextCursor: nextCursor(raw) };
+}
+
+function trendName(raw: RawRecord): string | null {
+  return firstString(raw, ["name", "trend", "topic", "title"]);
+}
+
+export function mapTrendsResponse(raw: unknown): NormalizedTrendTopic[] {
+  const record = value(raw);
+  const items = Array.isArray(record.data)
+    ? record.data
+    : Array.isArray(record.trends)
+      ? record.trends
+      : Array.isArray(record.results)
+        ? record.results
+        : [];
+  return items.flatMap((entry, index) => {
+    const item = value(entry);
+    const name = trendName(item);
+    if (!name) return [];
+    return [{
+      name,
+      query: textOrNull(item.query ?? item.url ?? item.hashtag),
+      rank: nonNegativeInt(item.rank ?? item.position) ?? index + 1,
+      volume: nonNegativeInt(item.tweet_volume ?? item.volume ?? item.tweets_count),
+      category: textOrNull(item.category),
+      woeid: textOrNull(item.woeid ?? item.woe_id),
+    }];
+  });
 }
 
 export function finalizePostResult(base: NormalizedPostResult, retweeters: NormalizedAccount[], relatedTweets: NormalizedTweet[], limitations: string[] = []): NormalizedPostResult {
