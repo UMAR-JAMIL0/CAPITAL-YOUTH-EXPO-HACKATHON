@@ -6,7 +6,6 @@ import {
   InMemoryScrapeBadgerCache,
   SafeScrapeBadgerClient,
   canonicalScrapeBadgerKey,
-  SafeScrapeBadgerRequestError,
 } from "../lib/scrapebadger-safe.ts";
 
 let networkCalls = 0;
@@ -35,7 +34,6 @@ const fakeFetch: typeof fetch = async (input) => {
 const client = new ScrapeBadgerClient({
   apiKey: "test-only",
   fetchImpl: fakeFetch,
-  maxPaidCalls: 4,
 });
 const cache = new InMemoryScrapeBadgerCache();
 const safe = new SafeScrapeBadgerClient({
@@ -64,13 +62,15 @@ assert.equal(networkCalls, 2);
 await safe.getTweetRetweeters("123");
 assert.equal(networkCalls, 3);
 
-await assert.rejects(
-  () => safe.getUserByUsername("example"),
-  (error: unknown) =>
-    error instanceof SafeScrapeBadgerRequestError &&
-    error.safe.name === "PaidCallBudgetExceeded",
-);
+await safe.getUserByUsername("example");
+assert.equal(networkCalls, 4);
 
-assert.equal(networkCalls, 3);
-console.log("scrapebadger-safe self-test passed");
+const refreshed = await safe.getTweetDetail("123", { forceRefresh: true });
+assert.equal(refreshed.metadata.source, "scrapebadger");
+assert.equal(networkCalls, 5);
+
+await safe.getTweetRetweeters("123", { cursor: "next-page", maxItems: 75 });
+assert.equal(networkCalls, 6);
+
+console.log("scrapebadger-safe self-test passed (no local paid-call or item caps)");
 

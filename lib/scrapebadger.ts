@@ -15,8 +15,6 @@ export type ScrapeBadgerResponse<T> = {
 export type ScrapeBadgerClientOptions = {
   apiKey: string;
   baseUrl?: string;
-  maxPaidCalls?: number;
-  maxItemsPerList?: number;
   minCreditsRequired?: number;
   fetchImpl?: typeof fetch;
 };
@@ -79,11 +77,15 @@ function asQuery(params: Record<string, string | number | undefined>): string {
   return encoded ? "?" + encoded : "";
 }
 
+function requestOptions(
+  options: { cursor?: string; maxItems?: number; count?: number; queryType?: "Top" | "Latest" | "Media" } | string | undefined,
+): { cursor?: string; maxItems?: number; count?: number; queryType?: "Top" | "Latest" | "Media" } {
+  return typeof options === "string" ? { cursor: options } : options ?? {};
+}
+
 export class ScrapeBadgerClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
-  private readonly maxPaidCalls: number;
-  private readonly maxItemsPerList: number;
   private readonly minCreditsRequired: number;
   private readonly fetchImpl: typeof fetch;
   private paidCalls = 0;
@@ -92,8 +94,6 @@ export class ScrapeBadgerClient {
     if (!options.apiKey.trim()) throw new Error("SCRAPEBADGER_API_KEY is required on the server");
     this.apiKey = options.apiKey;
     this.baseUrl = (options.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.maxPaidCalls = options.maxPaidCalls ?? 4;
-    this.maxItemsPerList = options.maxItemsPerList ?? 10;
     this.minCreditsRequired = options.minCreditsRequired ?? 50;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
@@ -114,8 +114,12 @@ export class ScrapeBadgerClient {
     return this.request("/v1/twitter/tweets/tweet/" + encodeURIComponent(String(tweetId)), true);
   }
 
-  async getTweetRetweeters(tweetId: string | number, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
-    const query = asQuery({ cursor, _max_items: this.maxItemsPerList });
+  async getTweetRetweeters(
+    tweetId: string | number,
+    options: { cursor?: string; maxItems?: number } | string = {},
+  ): Promise<ScrapeBadgerResponse<unknown>> {
+    const normalized = requestOptions(options);
+    const query = asQuery({ cursor: normalized.cursor, _max_items: normalized.maxItems });
     return this.request("/v1/twitter/tweets/tweet/" + encodeURIComponent(String(tweetId)) + "/retweeters" + query, true);
   }
 
@@ -123,13 +127,26 @@ export class ScrapeBadgerClient {
     return this.request("/v1/twitter/users/" + encodeURIComponent(username.replace(/^@/, "")) + "/by_username", true);
   }
 
-  async getUserLatestTweets(username: string, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
-    const query = asQuery({ cursor, _max_items: this.maxItemsPerList });
+  async getUserLatestTweets(
+    username: string,
+    options: { cursor?: string; maxItems?: number } | string = {},
+  ): Promise<ScrapeBadgerResponse<unknown>> {
+    const normalized = requestOptions(options);
+    const query = asQuery({ cursor: normalized.cursor, _max_items: normalized.maxItems });
     return this.request("/v1/twitter/users/" + encodeURIComponent(username.replace(/^@/, "")) + "/latest_tweets" + query, true);
   }
 
-  async advancedSearch(queryText: string, cursor?: string): Promise<ScrapeBadgerResponse<unknown>> {
-    const query = asQuery({ query: queryText, query_type: "Latest", cursor, count: this.maxItemsPerList });
+  async advancedSearch(
+    queryText: string,
+    options: { queryType?: "Top" | "Latest" | "Media"; cursor?: string; count?: number } | string = {},
+  ): Promise<ScrapeBadgerResponse<unknown>> {
+    const normalized = requestOptions(options);
+    const query = asQuery({
+      query: queryText,
+      query_type: normalized.queryType ?? "Latest",
+      cursor: normalized.cursor,
+      count: normalized.count,
+    });
     return this.request("/v1/twitter/tweets/advanced_search" + query, true);
   }
 
@@ -146,12 +163,7 @@ export class ScrapeBadgerClient {
   }
 
   private async request<T>(path: string, paid: boolean): Promise<ScrapeBadgerResponse<T>> {
-    if (paid) {
-      if (this.paidCalls >= this.maxPaidCalls) {
-        throw new Error("ScrapeBadger paid-call budget exhausted (" + this.maxPaidCalls + " calls per job)");
-      }
-      this.paidCalls += 1;
-    }
+    if (paid) this.paidCalls += 1;
 
     const response = await this.fetchImpl(this.baseUrl + path, {
       method: "GET",

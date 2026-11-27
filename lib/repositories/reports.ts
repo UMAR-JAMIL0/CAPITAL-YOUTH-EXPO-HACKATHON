@@ -138,3 +138,32 @@ export async function appendReportEvent(
   if (error) throw repositoryError("report_event_append_failed", error);
 }
 
+export async function updateReportIngestion(
+  reportId: UUID,
+  sessionId: UUID,
+  input: {
+    status: "completed" | "partial" | "failed";
+    sourceMeta: Record<string, unknown>;
+    coverage: Record<string, unknown>;
+    limitations: string[];
+    creditsUsed: number;
+    rateLimit: Record<string, unknown>;
+  },
+): Promise<void> {
+  const db = getSupabaseAdmin();
+  const { error } = await db
+    .from("analysis_reports")
+    .update({
+      status: input.status,
+      source_meta: input.sourceMeta,
+      coverage: input.coverage,
+      credits_used: input.creditsUsed,
+      rate_limit: input.rateLimit,
+      config_snapshot: { limitations: input.limitations },
+      completed_at: new Date().toISOString(),
+    })
+    .eq("id", reportId)
+    .eq("session_id", sessionId);
+  if (error) throw repositoryError("report_ingestion_update_failed", error);
+}
+

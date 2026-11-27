@@ -52,7 +52,9 @@ export type SafeScrapeBadgerOptions = {
   client: ScrapeBadgerClient;
   cache?: ScrapeBadgerCache;
   cacheTtlMs?: number;
+  /** Deprecated compatibility option. It no longer limits paid requests. */
   maxPaidCallsPerJob?: number;
+  /** Deprecated compatibility option. It no longer caps provider result sizes. */
   maxItemsPerList?: number;
 };
 
@@ -149,16 +151,12 @@ export class SafeScrapeBadgerClient {
   private readonly client: ScrapeBadgerClient;
   private readonly cache: ScrapeBadgerCache;
   private readonly cacheTtlMs: number;
-  private readonly maxPaidCallsPerJob: number;
-  private readonly maxItemsPerList: number;
   private paidCallsThisJob = 0;
 
   constructor(options: SafeScrapeBadgerOptions) {
     this.client = options.client;
     this.cache = options.cache ?? new InMemoryScrapeBadgerCache();
     this.cacheTtlMs = options.cacheTtlMs ?? 24 * 60 * 60 * 1000;
-    this.maxPaidCallsPerJob = options.maxPaidCallsPerJob ?? 4;
-    this.maxItemsPerList = options.maxItemsPerList ?? 10;
   }
 
   get paidCallCount(): number {
@@ -175,54 +173,82 @@ export class SafeScrapeBadgerClient {
     return this.cachedOrFetch(key, false, () => this.client.getAccountInfo());
   }
 
-  async getTweetDetail(tweetId: string | number): Promise<SafeResult<unknown>> {
+  async getTweetDetail(
+    tweetId: string | number,
+    options: { forceRefresh?: boolean } = {},
+  ): Promise<SafeResult<unknown>> {
     const normalizedId = String(tweetId);
     const key = canonicalScrapeBadgerKey("tweet/detail", { tweetId: normalizedId });
-    return this.cachedOrFetch(key, true, () => this.client.getTweetDetail(normalizedId));
+    return this.cachedOrFetch(key, true, () => this.client.getTweetDetail(normalizedId), options.forceRefresh);
   }
 
-  async getTweetRetweeters(tweetId: string | number): Promise<SafeResult<unknown>> {
+  async getTweetRetweeters(
+    tweetId: string | number,
+    options: { cursor?: string; maxItems?: number; forceRefresh?: boolean } = {},
+  ): Promise<SafeResult<unknown>> {
     const normalizedId = String(tweetId);
     const key = canonicalScrapeBadgerKey("tweet/retweeters", {
       tweetId: normalizedId,
-      maxItems: this.maxItemsPerList,
-      cursor: null,
+      maxItems: options.maxItems ?? null,
+      cursor: options.cursor ?? null,
     });
-    return this.cachedOrFetch(key, true, () => this.client.getTweetRetweeters(normalizedId));
+    return this.cachedOrFetch(
+      key,
+      true,
+      () => this.client.getTweetRetweeters(normalizedId, options),
+      options.forceRefresh,
+    );
   }
 
-  async getUserByUsername(username: string): Promise<SafeResult<unknown>> {
+  async getUserByUsername(
+    username: string,
+    options: { forceRefresh?: boolean } = {},
+  ): Promise<SafeResult<unknown>> {
     const normalizedUsername = username.replace(/^@/, "").trim().toLowerCase();
     const key = canonicalScrapeBadgerKey("user/by-username", {
       username: normalizedUsername,
     });
     return this.cachedOrFetch(key, true, () =>
       this.client.getUserByUsername(normalizedUsername),
+      options.forceRefresh,
     );
   }
 
-  async getUserLatestTweets(username: string): Promise<SafeResult<unknown>> {
+  async getUserLatestTweets(
+    username: string,
+    options: { cursor?: string; maxItems?: number; forceRefresh?: boolean } = {},
+  ): Promise<SafeResult<unknown>> {
     const normalizedUsername = username.replace(/^@/, "").trim().toLowerCase();
     const key = canonicalScrapeBadgerKey("user/latest-tweets", {
       username: normalizedUsername,
-      maxItems: this.maxItemsPerList,
-      cursor: null,
+      maxItems: options.maxItems ?? null,
+      cursor: options.cursor ?? null,
     });
     return this.cachedOrFetch(key, true, () =>
-      this.client.getUserLatestTweets(normalizedUsername),
+      this.client.getUserLatestTweets(normalizedUsername, options),
+      options.forceRefresh,
     );
   }
 
-  async advancedSearch(query: string): Promise<SafeResult<unknown>> {
+  async advancedSearch(
+    query: string,
+    options: {
+      queryType?: "Top" | "Latest" | "Media";
+      cursor?: string;
+      count?: number;
+      forceRefresh?: boolean;
+    } = {},
+  ): Promise<SafeResult<unknown>> {
     const normalizedQuery = query.trim();
     const key = canonicalScrapeBadgerKey("tweets/advanced-search", {
       query: normalizedQuery,
-      queryType: "Latest",
-      maxItems: this.maxItemsPerList,
-      cursor: null,
+      queryType: options.queryType ?? "Latest",
+      count: options.count ?? null,
+      cursor: options.cursor ?? null,
     });
     return this.cachedOrFetch(key, true, () =>
-      this.client.advancedSearch(normalizedQuery),
+      this.client.advancedSearch(normalizedQuery, options),
+      options.forceRefresh,
     );
   }
 
@@ -230,8 +256,9 @@ export class SafeScrapeBadgerClient {
     key: string,
     paid: boolean,
     fetcher: () => Promise<ScrapeBadgerResponse<T>>,
+    forceRefresh = false,
   ): Promise<SafeResult<T>> {
-    const cached = await this.cache.get<T>(key);
+    const cached = forceRefresh ? null : await this.cache.get<T>(key);
     if (cached) {
       return {
         data: cached.value,
@@ -247,20 +274,7 @@ export class SafeScrapeBadgerClient {
       };
     }
 
-    if (paid) {
-      if (this.paidCallsThisJob >= this.maxPaidCallsPerJob) {
-        throw new SafeScrapeBadgerRequestError({
-          name: "PaidCallBudgetExceeded",
-          message:
-            "ScrapeBadger paid-call budget exhausted for this analysis job",
-          status: null,
-          endpoint: null,
-          retryAfterSeconds: null,
-          rateLimit: null,
-        });
-      }
-      this.paidCallsThisJob += 1;
-    }
+    if (paid) this.paidCallsThisJob += 1;
 
     try {
       const response = await fetcher();

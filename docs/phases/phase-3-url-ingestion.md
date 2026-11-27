@@ -1,10 +1,11 @@
 # Phase 3 — URL Parsing and Low-Volume ScrapeBadger Ingestion
 
-Status: Ready to implement
+Status: Implemented
 Baseline estimate: 4 focused hours plus 1 hour contingency
 Owner: Solo developer
 Depends on: Phase 2 foundation implemented; contracts, Supabase admin client, session helper, report repository, and migration 0001 exist
 Paid ScrapeBadger calls in automated tests: 0
+Application-side ScrapeBadger request/item caps: none; caller/provider controls parameters
 Primary outputs: URL parser, normalized ScrapeBadger source adapter, persistent source cache, post/profile orchestration route, partial-data handling, and fixture-based tests
 
 ## 0. Current Phase 2 integration baseline
@@ -37,11 +38,11 @@ Phase 3 is complete when the application can:
 
 1. Accept valid x.com, twitter.com, and www post/profile URLs.
 2. Reject unsupported hosts, malformed URLs, unsupported routes, and oversized input.
-3. Resolve a post with one tweet-detail call, one bounded retweeter call, and one optional bounded advanced-search call.
-4. Resolve a profile with one user-profile call and one bounded latest-tweets call.
+3. Resolve a post with tweet detail, retweeter, and optional advanced-search calls using caller-supplied provider parameters.
+4. Resolve a profile with user-profile and latest-tweets calls using caller-supplied provider parameters.
 5. Use Phase 1 fixtures without network access.
 6. Cache normalized results so repeated analyses do not repeat paid calls.
-7. Enforce the four-paid-call-per-job limit and ten-item list cap.
+7. Preserve caller-supplied pagination and item/count parameters without imposing an application-side paid-call or item-count ceiling.
 8. Return explicit coverage, provider metadata, and limitations.
 9. Preserve partial results when optional calls fail.
 10. Never expose ScrapeBadger or Supabase service credentials to the browser.
@@ -67,7 +68,7 @@ Before wiring live mode, add a `createScrapeBadgerSource()` factory that reads `
 9. Truncate over-returned lists locally to ten items after recording the provider count.
 10. Store the complete validated normalized result in the source cache.
 
-Maximum paid calls for a post job: four. Normal path: tweet detail, retweeters, advanced search. The author lookup fallback is allowed only when the normal path has used at most two paid calls; otherwise mark the author as partial and continue. This prevents fallback logic from exceeding the central budget.
+The application does not impose a maximum paid-call count. It reports the number of calls made and leaves provider quota/credit enforcement to ScrapeBadger. Optional operations remain sequential and are not retried automatically.
 
 ### Profile request sequence
 
@@ -78,7 +79,7 @@ Maximum paid calls for a post job: four. Normal path: tweet detail, retweeters, 
 5. Never follow next_cursor.
 6. Store the validated normalized profile result.
 
-Maximum paid calls for a profile job: two.
+The application does not impose a maximum paid-call count for profile jobs.
 
 ### Account preflight
 
@@ -90,7 +91,7 @@ If account status is unavailable but source cache can satisfy the request, serve
 
 - No automatic paid retry.
 - No cursor pagination.
-- No parallel paid calls; execute sequentially.
+- No automatic parallel fan-out; execute the selected operations sequentially so caller/provider accounting remains clear.
 - A cached result remains usable during provider outages.
 - Phase 3 does not expose a refresh button.
 
@@ -416,7 +417,7 @@ Run static checks, security audit, and all fixture tests. Write docs/phase-3-res
 - Normalization and orchestration tests
 - docs/phase-3-results.md
 
-Do not add automatic pagination, stream monitors, follower/following crawls, analysis scores, raw provider responses in API output, client-side provider calls, automatic paid retries, background monitoring, or a repeatable refresh control.
+Do not add stream monitors, follower/following crawls, analysis scores, raw provider responses in API output, client-side provider calls, automatic paid retries, background monitoring, or a repeatable refresh control. Pagination and request sizes may be passed explicitly by the caller and are not blocked by an application-side cap.
 
 ## 12. Exit criteria
 
@@ -428,7 +429,7 @@ Do not add automatic pagination, stream monitors, follower/following crawls, ana
 - Successful normalized results are cached for 24 hours.
 - Cache hits make zero provider calls and consume zero paid-call budget.
 - No paid request is automatically retried or paginated.
-- Four-call job budget is enforced.
+- No application-side paid-call or item-count budget rejects a valid provider request.
 - Partial failures produce useful coverage and limitations.
 - Report records are session-scoped.
 - API responses contain no secrets or raw provider payloads.

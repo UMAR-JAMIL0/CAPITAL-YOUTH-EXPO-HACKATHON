@@ -38,10 +38,15 @@ describe("Phase 2 environment boundary", () => {
     }
   });
 
-  it("rejects unsafe budget values", () => {
-    expect(() =>
-      parseEnvironment({ ...valid, SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB: "5" }),
-    ).toThrow(/SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB/);
+  it("does not impose application-side request ceilings", () => {
+    expect(
+      parseEnvironment({ ...valid, SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB: "500" })
+        .SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB,
+    ).toBe(500);
+    expect(
+      parseEnvironment({ ...valid, SCRAPEBADGER_MAX_ITEMS_PER_LIST: "500" })
+        .SCRAPEBADGER_MAX_ITEMS_PER_LIST,
+    ).toBe(500);
     expect(() =>
       parseEnvironment({ ...valid, SCRAPEBADGER_MAX_ITEMS_PER_LIST: "0" }),
     ).toThrow(/SCRAPEBADGER_MAX_ITEMS_PER_LIST/);

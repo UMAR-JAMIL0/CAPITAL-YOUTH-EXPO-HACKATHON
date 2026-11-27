@@ -9,11 +9,13 @@ const publicEnvSchema = z.object({
 });
 
 const serverEnvSchema = z.object({
+  INGESTION_MODE: z.enum(["live", "fixture"]).default("live"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
   SCRAPEBADGER_API_KEY: z.string().min(1),
   SCRAPEBADGER_BASE_URL: z.string().url().default("https://scrapebadger.com"),
-  SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB: z.coerce.number().int().min(1).max(4).default(4),
-  SCRAPEBADGER_MAX_ITEMS_PER_LIST: z.coerce.number().int().min(1).max(10).default(10),
+  // Deprecated compatibility settings. ScrapeBadger requests are not capped by the app.
+  SCRAPEBADGER_MAX_PAID_CALLS_PER_JOB: z.coerce.number().int().positive().optional(),
+  SCRAPEBADGER_MAX_ITEMS_PER_LIST: z.coerce.number().int().positive().optional(),
   SCRAPEBADGER_CACHE_TTL_HOURS: z.coerce.number().int().min(1).default(24),
   SCRAPEBADGER_MIN_CREDITS_REQUIRED: z.coerce.number().int().nonnegative().default(50),
   MAKEREND_BASE_URL: optionalUrl,
