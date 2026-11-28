@@ -129,6 +129,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [narrativeQuery, setNarrativeQuery] = useState("");
   const [narrativeCount, setNarrativeCount] = useState(20);
   const [claimAction, setClaimAction] = useState<string | null>(null);
+  const [claimProgress, setClaimProgress] = useState<{ current: number; total: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -169,7 +170,13 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
   const mediaChoices = useMemo(() => (report?.media ?? []).filter((item) => item.type === "photo" && (item.url || item.previewImageUrl)), [report]);
   const activeReportMatchesInput = activeReport?.inputType === "post" && sameReportUrl(activeReport.url, postUrl);
-  const pendingRequest = busy ? requestStatus(feature, busy) : null;
+  const pendingRequest = busy
+    ? feature.slug === "claim-verification" && busy === "run" && claimProgress
+      ? claimProgress.total === 0
+        ? { title: "Extracting factual claims", detail: "Preparing evidence searches from the post." }
+        : { title: `Searching fact ${claimProgress.current} of ${claimProgress.total}`, detail: "Waiting for DeepSeek search and source comparison." }
+      : requestStatus(feature, busy)
+    : null;
 
   async function loadReportDetails(id: string): Promise<FeatureReport> {
     const response = await fetch(`/api/reports/${id}`, { cache: "no-store" });
@@ -238,13 +245,59 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setError(null);
     setNotice(null);
     setResult(null);
+    if (feature.slug === "claim-verification") setClaimProgress({ current: 0, total: 0 });
     try {
       let response: Response;
       if (feature.slug === "claim-verification") {
         response = await fetch(`/api/reports/${report.id}/claims/extract`, { method: "POST" });
         const payload = await requestJson<{ result: ClaimRun } & ApiError>(response);
-        setResult(payload.result);
-        setNotice("Claim assessment complete. Evidence search usage is shown with the result.");
+        let currentResult = payload.result;
+        const checkableClaims = currentResult.claims.filter((claim) => claim.checkability === "checkable");
+        setResult(currentResult);
+        setClaimProgress({ current: 0, total: checkableClaims.length });
+
+        if (checkableClaims.length === 0) {
+          setNotice("No checkable facts were found in this post.");
+        } else {
+          let searched = 0;
+          let stopReason: "missing_key" | "search_unavailable" | "classification_unavailable" | null = null;
+          for (const [index, claim] of checkableClaims.entries()) {
+            setClaimProgress({ current: index + 1, total: checkableClaims.length });
+            setClaimAction(`search:${claim.id}`);
+            const searchedPayload = await requestJson<{ result: ClaimRun } & ApiError>(await fetch(`/api/reports/${report.id}/claims/${encodeURIComponent(claim.id)}/search`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ count: 10 }),
+            }));
+            currentResult = searchedPayload.result;
+            searched += 1;
+            setResult(currentResult);
+            setClaimAction(null);
+
+            if (currentResult.limitations.includes("deepseek_api_key_missing")) {
+              stopReason = "missing_key";
+              break;
+            }
+            if (currentResult.limitations.includes("deepseek_search_unavailable")) {
+              stopReason = "search_unavailable";
+              break;
+            }
+            if (currentResult.limitations.includes("deepseek_classification_unavailable")) {
+              stopReason = "classification_unavailable";
+              break;
+            }
+          }
+
+          if (stopReason === "missing_key") {
+            setError("DeepSeek search is unavailable because the server API key is not configured.");
+          } else if (stopReason === "search_unavailable") {
+            setError(`DeepSeek Search is unavailable. Evidence search stopped after ${searched} of ${checkableClaims.length} facts.`);
+          } else if (stopReason === "classification_unavailable") {
+            setNotice(`Search references were saved for ${searched} of ${checkableClaims.length} facts, but their relations could not be assessed.`);
+          } else {
+            setNotice(`Evidence search completed for ${searched} factual claims. Provider-reported credit cost: ${currentResult.providerUsage.creditsUsed ?? "not reported"}.`);
+          }
+        }
       } else if (feature.slug === "narrative-evolution") {
         const body = action === "refresh"
           ? { action, queries: [{ query: narrativeQuery.trim(), queryType: "Latest", count: narrativeCount }] }
@@ -275,6 +328,8 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     } catch (cause) {
       setError(normalizeFeatureError(cause instanceof Error ? cause.message : "feature_analysis_failed"));
     } finally {
+      setClaimAction(null);
+      setClaimProgress(null);
       setBusy(null);
     }
   }
@@ -444,7 +499,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       {pendingRequest && <RequestProgress title={pendingRequest.title} detail={pendingRequest.detail} />}
       {error && <div className={styles.alertError} role="alert">{error}</div>}
       {notice && <div className={styles.alertNotice} role="status">{notice}</div>}
-      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} report={report} claimAction={claimAction} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
+      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} report={report} claimAction={claimAction ?? (busy === "run" && feature.slug === "claim-verification" ? "auto" : null)} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
       {!result && !error && <div className={styles.emptyState}><span className={styles.emptyMark}>{feature.phase.replace("PHASE ", "")}</span><div><strong>Ready when you are</strong><span>{isAccount ? "Enter a username to review the behavior signals." : "Load a report, then run this feature when you choose."}</span></div></div>}
     </section>
   );

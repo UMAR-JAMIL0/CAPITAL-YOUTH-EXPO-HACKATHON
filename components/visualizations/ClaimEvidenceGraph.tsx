@@ -200,7 +200,7 @@ export default function ClaimEvidenceGraph({ tweetText, postId, tweetUrl, claims
                     </button>
                     <span className={styles.sourceStem} aria-hidden="true" />
                     <div className={styles.referenceGroup} id={refsId} hidden={!expanded}>
-                      {sources.length ? <ol className={styles.evidenceList} aria-label={`References for fact ${index + 1}`}>
+                      {sources.length ? <ol className={styles.evidenceList} data-tone={tone} aria-label={`References for fact ${index + 1}`}>
                         {sources.map((source, sourceIndex) => <EvidenceNode source={source} index={sourceIndex} key={source.id} />)}
                       </ol> : <p className={styles.noReferences}>No references returned for this fact. It remains unresolved.</p>}
                     </div>

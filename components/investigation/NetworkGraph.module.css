@@ -1,0 +1,72 @@
+.frame {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 340px;
+  aspect-ratio: 2.5 / 1;
+  overflow: hidden;
+  background-color: #263b32;
+  background-image:
+    linear-gradient(rgb(190 205 180 / 6%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(190 205 180 / 6%) 1px, transparent 1px);
+  background-size: 28px 28px;
+  touch-action: none;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 340px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.svg:active { cursor: grabbing; }
+.orbit { fill: none; stroke: #829b70; stroke-width: 1; stroke-dasharray: 2 7; opacity: .3; }
+.edge { stroke-width: 1.1; opacity: .55; stroke-dasharray: 5 5; animation: edgeReveal 650ms both ease-out; }
+.amplifies { stroke: #d6a04a; stroke-dasharray: none; opacity: .65; }
+.related { stroke: #91aa7d; }
+.elevated { stroke: #e57b72; stroke-width: 1.7; opacity: .82; }
+.activeEdge { stroke-width: 2.5; opacity: 1; }
+.nodeGroup { cursor: pointer; outline: none; }
+.nodeGroup:focus-visible .node,
+.nodeGroup:focus-visible .author { stroke: #fff1c9; stroke-width: 3; }
+.node { stroke-width: 1.5; animation: nodeAppear 500ms both cubic-bezier(.2,.75,.25,1.2); transition: r 180ms ease, fill 180ms ease; }
+.author { fill: #d6a04a; stroke: #f2cf8b; }
+.participant { fill: #829b70; stroke: #bdc9ad; }
+.elevatedNode { fill: #b94d46; stroke: #f1a59b; }
+.nodeCore { fill: #263b32; pointer-events: none; }
+.nodeHalo { fill: #df655b; opacity: .2; pointer-events: none; }
+.authorHalo { fill: #d6a04a; opacity: .2; animation: pulse 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.anchorHalo { fill: none; stroke: #d6a04a; stroke-width: 1; stroke-dasharray: 2 4; opacity: .7; }
+.nodeLabel { fill: #e5e8dc; font-size: 9px; font-weight: 650; pointer-events: none; paint-order: stroke; stroke: #263b32; stroke-width: 2px; stroke-linejoin: round; }
+.legend { position: absolute; right: 10px; bottom: 9px; left: 10px; display: flex; flex-wrap: wrap; gap: 7px 14px; align-items: center; margin: 0; padding: 7px 9px; border: 1px solid rgb(130 155 112 / 30%); border-radius: 4px; background: rgb(36 52 45 / 94%); color: #d8dbd1; font-size: 9px; list-style: none; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
+.legendSage { background: #91aa7d; }
+.legendGold { background: #d6a04a; }
+.legendRed { background: #e57b72; }
+.tooltip { position: absolute; top: 10px; left: 10px; display: grid; max-width: min(280px, calc(100% - 20px)); gap: 3px; padding: 8px 10px; border: 1px solid #53675a; border-radius: 5px; background: rgb(38 59 50 / 96%); color: #d0d8ca; font-size: 10px; line-height: 1.4; pointer-events: none; box-shadow: 0 8px 20px rgb(10 20 15 / 20%); }
+.tooltip strong { color: #f3efdf; font-size: 11px; }
+.controls { position: absolute; right: 10px; top: 10px; display: flex; gap: 5px; }
+.controls button { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #53675a; border-radius: 4px; background: rgb(38 59 50 / 94%); color: #f0eddf; font: inherit; font-size: 15px; cursor: pointer; transition: border-color 150ms ease, color 150ms ease, background 150ms ease; }
+.controls button:hover { border-color: #d6a04a; color: #e6bb6b; }
+.controls button:focus-visible { outline: 2px solid #d6a04a; outline-offset: 2px; }
+
+@keyframes nodeAppear { from { opacity: 0; transform: scale(.55); } to { opacity: 1; transform: scale(1); } }
+@keyframes edgeReveal { from { opacity: 0; stroke-dashoffset: 18; } to { opacity: .72; stroke-dashoffset: 0; } }
+@keyframes pulse { 0%, 100% { opacity: .14; transform: scale(1); } 50% { opacity: .32; transform: scale(1.12); } }
+
+@media (max-width: 760px) {
+  .frame { min-height: 300px; aspect-ratio: 2.1 / 1; }
+  .svg { min-height: 300px; }
+  .legend { right: 6px; bottom: 6px; left: 6px; gap: 5px 9px; padding: 6px; font-size: 8px; }
+  .controls { top: 7px; right: 7px; }
+  .controls button { width: 28px; height: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node, .edge, .authorHalo, .controls button { animation: none; transition: none; }
+}

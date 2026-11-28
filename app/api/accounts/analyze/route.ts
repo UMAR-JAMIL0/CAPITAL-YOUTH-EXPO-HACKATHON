@@ -14,6 +14,7 @@ import { runAccountBehaviorCheck } from "../../../../lib/analysis/account-behavi
 import { sourceCacheKey } from "../../../../lib/repositories/source-cache.ts";
 import { getLocalAccountCache, linkLocalAccountHistory, putLocalAccountCache } from "../../../../lib/server/local-account-cache.ts";
 import { readSessionIdFromCookieHeader, resolveAnalysisSession } from "../../../../lib/server/session.ts";
+import { buildAccountBehaviorGraph } from "../../../../lib/analysis/account-behavior/graph.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,11 @@ function publicResult(record: {
   fetchedAt: string;
   expiresAt: string;
 }, source = "cache") {
+  const graph = buildAccountBehaviorGraph(
+    record.normalizedProfile,
+    record.normalizedTweets,
+    record.assessmentResult,
+  );
   return {
     source,
     cacheKey: record.cacheKey,
@@ -67,6 +73,7 @@ function publicResult(record: {
     profile: record.normalizedProfile,
     tweets: record.normalizedTweets,
     result: record.assessmentResult,
+    graph,
     totalCreditsUsed: record.totalCreditsUsed,
     requestCount: record.requestCount,
     fetchedAt: record.fetchedAt,

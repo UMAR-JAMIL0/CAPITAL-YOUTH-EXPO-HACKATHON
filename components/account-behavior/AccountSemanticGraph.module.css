@@ -1,0 +1,79 @@
+.frame {
+  --graph-forest: #263b32;
+  --graph-sage: #829b70;
+  --graph-gold: #d6a04a;
+  --graph-red: #db6d5c;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #42604d;
+  border-radius: 8px;
+  background: #263b32;
+  color: #f0ebdd;
+  box-shadow: 0 14px 34px rgb(38 59 50 / 13%);
+  transition: border-color 360ms ease, box-shadow 360ms ease, background 360ms ease;
+}
+.frameAlert {
+  border-color: #a04b47;
+  background: linear-gradient(140deg, #2c3a35, #3a3232 72%, #4a2e31);
+  box-shadow: 0 0 0 1px rgb(223 109 92 / 13%), 0 18px 44px rgb(138 55 52 / 22%);
+}
+.graphHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; border-bottom: 1px solid rgb(220 233 214 / 14%); padding: 18px 20px 16px; }
+.graphHeader h3 { margin: 3px 0 5px; color: #f8f5eb; font-size: 16px; font-weight: 680; }
+.graphHeader p { max-width: 650px; margin: 0; color: #c2d0c2; font-size: 11px; line-height: 1.55; }
+.graphEyebrow { color: #d6a04a !important; font-size: 9px !important; font-weight: 780; letter-spacing: .14em; text-transform: uppercase; }
+.stateBadge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; border: 1px solid; border-radius: 999px; padding: 7px 10px; font-size: 9px; font-weight: 760; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.stateBadgeNormal { border-color: rgb(130 155 112 / 60%); background: rgb(130 155 112 / 16%); color: #cce0c5; }
+.stateBadgeAlert { border-color: rgb(223 109 92 / 68%); background: rgb(223 109 92 / 16%); color: #ffd0c8; }
+.stateDot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgb(255 255 255 / 8%); }
+.canvasWrap { position: relative; min-height: 390px; }
+.svg { display: block; width: 100%; min-height: 390px; cursor: crosshair; }
+.orbitOuter,.orbitInner { fill: none; stroke: #89a57f; stroke-dasharray: 2 8; opacity: .25; }
+.orbitInner { stroke: #d1a45b; opacity: .2; stroke-dasharray: 1 6; }
+.frameAlert .orbitOuter { stroke: #d9786b; opacity: .32; }
+.signalNode { cursor: pointer; outline: none; }
+.signalNode:focus-visible .signalCircle { stroke: #fff5d4; stroke-width: 2.4; }
+.signalLine { stroke-width: 1.2; stroke-dasharray: 4 5; animation: drawLine 720ms both ease-out; }
+.signalCircle { stroke: rgb(255 255 255 / 34%); stroke-width: 1.2; transform-box: fill-box; transform-origin: center; transition: r 170ms ease, stroke-width 170ms ease; animation: nodeIn 460ms both cubic-bezier(.2,.8,.25,1.2); }
+.signalHalo { pointer-events: none; animation: breathe 2.8s ease-in-out infinite; }
+.signalLabel { fill: #dce6d9; font-size: 9px; font-weight: 620; paint-order: stroke; stroke: #263b32; stroke-width: 2.5px; stroke-linejoin: round; pointer-events: none; }
+.frameAlert .signalLabel { stroke: #352f31; }
+.coreGlow { animation: corePulse 3.8s ease-in-out infinite; }
+.core { fill: #d6a04a; stroke: #f0d498; stroke-width: 2; }
+.coreAlert { fill: #d85e55; stroke: #ffb9a8; }
+.coreDot { fill: #263b32; }
+.coreLabel { fill: #fff8e5; font-size: 11px; font-weight: 760; }
+.coreSubLabel { fill: #f7d993; font-size: 9px; font-weight: 720; letter-spacing: .07em; }
+.frameAlert .coreSubLabel { fill: #ffc2b3; }
+.graphLegend { position: absolute; bottom: 12px; left: 16px; display: flex; flex-wrap: wrap; gap: 9px 16px; color: #c8d5c7; font-size: 9px; }
+.graphLegend span { display: inline-flex; align-items: center; gap: 5px; }
+.graphLegend i { width: 8px; height: 8px; border-radius: 50%; }
+.legendRisk { background: #df6d5c; }
+.legendHuman { background: #7da27f; }
+.legendContext { background: #d3a34f; }
+.tooltip { position: absolute; top: 17px; left: 18px; width: min(300px, calc(100% - 36px)); border: 1px solid rgb(213 227 207 / 24%); border-radius: 6px; padding: 10px 12px; background: rgb(31 49 41 / 94%); box-shadow: 0 12px 24px rgb(10 20 15 / 24%); animation: tooltipIn 180ms ease both; }
+.tooltipTop { display: flex; align-items: center; gap: 7px; color: #f3efdf; font-size: 11px; }
+.tooltipTop strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tooltipTop > span:last-child { color: #dfc57e; font-variant-numeric: tabular-nums; }
+.tooltip p { margin: 5px 0 6px; color: #cad9cc; font-size: 10px; line-height: 1.5; }
+.tooltip small { color: #8ca28d; font-size: 9px; text-transform: capitalize; }
+.signalRisk { color: #ed8777; }
+.signalHuman { color: #8db791; }
+.signalContext { color: #dfb76b; }
+.graphFooter { display: flex; flex-wrap: wrap; gap: 10px 20px; border-top: 1px solid rgb(220 233 214 / 14%); padding: 10px 18px; color: #9fb39f; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+.graphFooter span + span::before { margin-right: 20px; color: #597160; content: "•"; }
+@keyframes drawLine { from { stroke-dashoffset: 28; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes nodeIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+@keyframes breathe { 0%,100% { opacity: .08; transform: scale(.96); } 50% { opacity: .22; transform: scale(1.08); } }
+@keyframes corePulse { 0%,100% { opacity: .8; transform: scale(.96); transform-origin: center; } 50% { opacity: 1; transform: scale(1.06); transform-origin: center; } }
+@keyframes tooltipIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 720px) {
+  .graphHeader { flex-direction: column; gap: 12px; padding: 15px; }
+  .stateBadge { align-self: flex-start; }
+  .canvasWrap,.svg { min-height: 320px; }
+  .graphFooter { gap: 7px 12px; }
+  .graphFooter span + span::before { margin-right: 12px; }
+  .graphLegend { right: 12px; bottom: 11px; left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame,.signalLine,.signalCircle,.signalHalo,.coreGlow,.tooltip { animation: none; transition: none; }
+}

@@ -1,5 +1,13 @@
-import FeatureRoute from "../../components/features/FeatureRoute.tsx";
+import Link from "next/link";
+import ConsoleShell from "../../components/console/ConsoleShell.tsx";
+import AccountBehaviorWorkspace from "../../components/account-behavior/AccountBehaviorWorkspace.tsx";
 
 export default function AccountsPage() {
-  return <FeatureRoute slug="account-behavior" />;
+  return (
+    <ConsoleShell
+      reportHistoryAction={<Link href="/reports" className="workspaceHistoryLink">Reports</Link>}
+    >
+      <AccountBehaviorWorkspace />
+    </ConsoleShell>
+  );
 }

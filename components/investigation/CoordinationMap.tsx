@@ -1,36 +1,13 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import NetworkGraph, { type NetworkGraphCluster, type NetworkGraphData, type NetworkGraphEdge, type NetworkGraphNode } from "./NetworkGraph.tsx";
 import styles from "./CoordinationMap.module.css";
 
-type Node = {
-  id: string;
-  username: string;
-  displayName: string;
-  role: string;
-  automationScore: number | null;
-  automationLabel: string | null;
-};
-
-type Edge = {
-  id: string;
-  source: string;
-  target: string;
-  relation: string;
-  score: number;
-  signals: string[];
-};
-
-type Cluster = {
-  id: string;
-  members: string[];
-  score: number;
-  density: number;
-  summary: string;
-  signals: string[];
-};
-
-type Graph = { nodes: Node[]; edges: Edge[]; clusters: Cluster[] };
+type Node = NetworkGraphNode;
+type Edge = NetworkGraphEdge;
+type Cluster = NetworkGraphCluster;
+type Graph = NetworkGraphData;
 
 type Props = {
   graph?: unknown;
@@ -98,12 +75,6 @@ function normalizeGraph(value: unknown): Graph {
   return { nodes, edges, clusters };
 }
 
-function position(index: number, total: number) {
-  const angle = (Math.PI * 2 * index) / Math.max(total, 1) - Math.PI / 2;
-  const radius = Math.min(220, 88 + total * 4.4);
-  return { x: 500 + Math.cos(angle) * radius, y: 250 + Math.sin(angle) * radius * 0.68 };
-}
-
 function shortStatus(value?: string | null) {
   if (!value) return "Not assessed";
   return value.replaceAll("_", " ");
@@ -112,8 +83,6 @@ function shortStatus(value?: string | null) {
 export default function CoordinationMap({ graph, narrativeStatus, postBoostStatus }: Props) {
   const data = useMemo(() => normalizeGraph(graph), [graph]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const gradientId = `coordination-glow-${useId().replaceAll(":", "")}`;
-  const positions = useMemo(() => new Map(data.nodes.map((node, index) => [node.id, position(index, data.nodes.length)])), [data.nodes]);
   const selectedNode = data.nodes.find((node) => node.id === selectedId);
   const maxNodes = data.nodes.length;
   const hasGraph = maxNodes > 0;
@@ -148,51 +117,7 @@ export default function CoordinationMap({ graph, narrativeStatus, postBoostStatu
 
           <div className={styles.visualWrap}>
             <div className={styles.plot}>
-              <svg className={styles.graph} viewBox="0 0 1000 500" role="img" aria-label={`Network graph showing ${data.nodes.length} sampled accounts and ${data.edges.length} relationships`}>
-              <defs>
-                <radialGradient id={gradientId}>
-                  <stop stopColor="#d6a04a" stopOpacity=".28" />
-                  <stop offset="1" stopColor="#d6a04a" stopOpacity="0" />
-                </radialGradient>
-                <pattern id={`${gradientId}-grid`} width="30" height="30" patternUnits="userSpaceOnUse">
-                  <circle cx="1" cy="1" r="1" fill="#a5b59d" fillOpacity=".17" />
-                </pattern>
-              </defs>
-              <rect width="1000" height="500" fill={`url(#${gradientId}-grid)`} />
-              {[78, 150, 222].map((radius) => <ellipse key={radius} cx="500" cy="250" rx={radius} ry={radius * 0.68} className={styles.orbit} />)}
-              <circle cx="500" cy="250" r="100" fill={`url(#${gradientId})`} />
-              <text x="34" y="34" className={styles.plotLabel}>SAMPLED ACCOUNT RELATIONSHIPS</text>
-              {data.edges.map((edge, index) => {
-                const from = positions.get(edge.source);
-                const to = positions.get(edge.target);
-                if (!from || !to) return null;
-                const suspicious = edge.score >= 60;
-                const active = selectedId === edge.source || selectedId === edge.target;
-                return <g key={edge.id} className={styles.edgeGroup}>
-                  <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={`${styles.edge} ${edge.relation === "amplifies" ? styles.amplifies : suspicious ? styles.suspicious : styles.similarity} ${active ? styles.activeEdge : ""}`} style={{ animationDelay: `${Math.min(index * 18, 480)}ms` }} />
-                  <title>{`${edge.relation.replaceAll("_", " ")}; evidence score ${edge.score}. ${edge.signals.join(", ") || "Membership relationship"}`}</title>
-                </g>;
-              })}
-              {data.nodes.map((node, index) => {
-                const point = positions.get(node.id)!;
-                const suspicious = node.automationScore !== null && node.automationScore >= 70;
-                const active = selectedId === node.id;
-                return <g key={node.id} className={styles.nodeGroup} role="button" tabIndex={0} aria-label={`${node.displayName}, @${node.username}, ${node.role}${node.automationScore === null ? "" : `, automation likelihood score ${node.automationScore}`}`} aria-pressed={active} onClick={() => setSelectedId(active ? null : node.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedId(active ? null : node.id); } }}>
-                  {suspicious && <circle cx={point.x} cy={point.y} r="19" className={styles.nodeHalo} />}
-                  <circle cx={point.x} cy={point.y} r={active ? 14 : 11} className={`${styles.node} ${node.role === "author" ? styles.author : suspicious ? styles.suspiciousNode : styles.participant}`} style={{ animationDelay: `${Math.min(index * 30, 540)}ms` }} />
-                  <circle cx={point.x} cy={point.y} r="2.4" className={styles.nodeCore} />
-                  <text x={point.x} y={point.y + 22} textAnchor="middle" className={styles.nodeLabel}>@{node.username.slice(0, 13)}</text>
-                  <title>{`${node.displayName} (@${node.username}) · ${node.role}${node.automationScore === null ? "" : ` · automation ${node.automationScore}/100`}`}</title>
-                </g>;
-              })}
-              <circle cx="500" cy="250" r="25" className={styles.rootNode} />
-              <text x="500" y="254" textAnchor="middle" className={styles.rootText}>POST</text>
-              </svg>
-              <div className={styles.legend} aria-label="Graph legend">
-                <span><i className={styles.legendSage} /> Sampled account</span>
-                <span><i className={styles.legendGold} /> Post author / amplification</span>
-                <span><i className={styles.legendRed} /> Elevated score (60+)</span>
-              </div>
+              <NetworkGraph graph={data} selectedId={selectedId} onSelectNode={setSelectedId} />
             </div>
             <div className={styles.detail} aria-live="polite" aria-atomic="true">
               {selectedNode ? <>
