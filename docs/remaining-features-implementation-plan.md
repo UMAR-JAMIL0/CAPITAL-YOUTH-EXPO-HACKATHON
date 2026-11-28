@@ -231,4 +231,3 @@ The remaining roadmap is complete when:
 6. Every paid action is explicit and cache-aware; every provider has separate usage accounting; all ScrapeBadger requests stay below the user's 100-credit per-request ceiling.
 7. Missing sources or failed providers produce unavailable/insufficient states, never fabricated negative or positive evidence.
 8. TypeScript, automated tests, production build, security audit, and migration checks pass; automated tests make zero paid calls.
-
