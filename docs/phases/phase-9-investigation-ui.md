@@ -1,6 +1,6 @@
 # Phase 9 — Animated Investigation UI and Report History
 
-Status: Planned
+Status: Implemented — prototype v1 (28 November 2026)
 Estimated effort: 10–14 focused hours for a coherent prototype; additional time for polish/accessibility review
 Depends on: Phase 3 report API, Phase 4 account assessments, Phase 5 graph/trend/post-boost contracts, Phases 6–8 result schemas
 Primary output: a responsive investigation workspace that makes evidence, uncertainty, coverage, and cost understandable
@@ -135,3 +135,18 @@ Run TypeScript, unit tests, lint if configured, production build, and manual key
 Complete when the main post and profile journeys work, all seven feature slots render truthful states, graph and timeline include accessible alternatives, provider refresh is explicit, cost/coverage/limitations are visible, report history is session-scoped, responsive/keyboard/reduced-motion checks pass, and the production build succeeds.
 
 Estimate: 10–14 focused hours for the prototype UI on the current minimal page; add 4–8 hours if full interaction polish, mobile graph exploration, or extensive accessibility remediation is needed.
+
+## 10. Implementation status
+
+Implemented in prototype v1:
+
+- The investigation page is now a post/profile entry workspace with a session-scoped report-history drawer. Selecting saved history loads report data without a provider request.
+- A feature dashboard summarizes coverage and the available claim, narrative, trend/coordination, post-boost, account-behavior, deepfake, and image-reuse outputs. Existing claim review, narrative query, and per-photo assessment controls remain available below the dashboard.
+- The coordination network has an animated SVG view, keyboard-operable node selection, cluster details, and a sampled-account list alternative. Labels distinguish structural amplification from scored similarity evidence and state that signals do not establish intent.
+- Account behavior is user-triggered and reports cache state and actual ScrapeBadger usage. Phase 5 runs only against the already-cached post source. No automatic provider refresh runs on page load or history selection.
+- Result sections animate on entry, scores animate when revealed, and the motion is disabled by reduced-motion preferences. The history drawer, account controls, dashboard, and existing workflows adapt to narrow screens.
+- `GET /api/reports?limit=30` returns session-scoped summary rows without full report payloads; its response is private/no-store.
+
+Verification on 28 November 2026: full Vitest passed (24 files, 83 tests), TypeScript passed, and the production Next.js build passed. Manual browser checks covered the first-view workspace, report-history drawer, and a 390px mobile viewport. Automated tests make no paid-provider calls.
+
+Remaining before the full Phase 9 acceptance target: verify in the deployed environment after Supabase variables/migrations are configured; test populated report screens with persisted data; confirm profile account-check interaction and keyboard/reduced-motion behavior on the deployed build; and complete high-zoom/long-content visual QA. The coordination graph and timeline have accessible list/text alternatives, but additional screen-reader review is still needed.

@@ -4,6 +4,11 @@ import { FormEvent, useMemo, useState } from "react";
 import styles from "./page.module.css";
 import type { NarrativeEvolutionResult } from "../lib/contracts/narrative-evolution.ts";
 import type { MediaAssessmentRun, MediaDescriptor } from "../lib/contracts/media-assessment.ts";
+import type { Phase5Result } from "../lib/contracts/phase5-coordination.ts";
+import type { AccountBehaviorResult } from "../lib/contracts/account-behavior.ts";
+import type { ReportHistorySummary } from "../lib/contracts/reports.ts";
+import InvestigationDashboard from "../components/investigation/InvestigationDashboard.tsx";
+import CoordinationMap from "../components/investigation/CoordinationMap.tsx";
 
 type Claim = {
   id: string;
@@ -54,6 +59,34 @@ type IngestionResult = {
   sourceMeta?: { creditsUsed?: number | null; cacheKey?: string };
   coverage?: { post?: boolean; analyzedRelatedTweetCount?: number };
   limitations?: string[];
+};
+
+type ReportPayload = {
+  id: string;
+  inputUrl: string;
+  canonicalUrl: string;
+  inputType: "post" | "profile";
+  status: string;
+  overallStatus: string | null;
+  sourceProvider: string;
+  sourceMeta: Record<string, unknown>;
+  coverage: Record<string, unknown>;
+  creditsUsed: number;
+  limitations: string[];
+  analysisResults: unknown[];
+  accounts: unknown[];
+  evidenceItems: unknown[];
+  events: unknown[];
+  media?: MediaDescriptor[];
+};
+
+type AccountCheckRun = {
+  source: string;
+  username: string;
+  totalCreditsUsed: number;
+  requestCount: number;
+  fetchedAt: string;
+  result: AccountBehaviorResult;
 };
 
 type ApiError = { error?: string; maximumDocumentedCreditsPerRequest?: number };
@@ -108,14 +141,60 @@ function statusClass(status: string): string {
   return styles.statusNeutral;
 }
 
+function getFeaturePayload<T>(report: ReportPayload | null, featureName: string): T | null {
+  if (!report) return null;
+  const row = report.analysisResults.find((value) => {
+    if (!value || typeof value !== "object") return false;
+    const entry = value as Record<string, unknown>;
+    return entry.feature_name === featureName || entry.featureName === featureName;
+  }) as Record<string, unknown> | undefined;
+  return (row?.visual_payload ?? row?.visualPayload ?? null) as T | null;
+}
+
+function featureRow(report: ReportPayload | null, featureName: string): Record<string, unknown> | null {
+  if (!report) return null;
+  const row = report.analysisResults.find((value) => {
+    if (!value || typeof value !== "object") return false;
+    const entry = value as Record<string, unknown>;
+    return entry.feature_name === featureName || entry.featureName === featureName;
+  });
+  return row && typeof row === "object" ? row as Record<string, unknown> : null;
+}
+
+function savedPhase5(report: ReportPayload | null): Phase5Result | null {
+  if (!report) return null;
+  const coordinationRow = featureRow(report, "coordination");
+  const boostRow = featureRow(report, "post_boost");
+  const coordination = (coordinationRow?.visual_payload ?? coordinationRow?.visualPayload) as Record<string, unknown> | undefined;
+  const boost = (boostRow?.visual_payload ?? boostRow?.visualPayload) as Record<string, unknown> | undefined;
+  if (!coordination?.narrative || !coordination.graph || !boost?.postBoost) return null;
+  return {
+    version: 2,
+    inputType: report.inputType,
+    focalPostId: typeof coordination.focalPostId === "string" ? coordination.focalPostId : null,
+    narrative: coordination.narrative as Phase5Result["narrative"],
+    postBoost: boost.postBoost as Phase5Result["postBoost"],
+    graph: coordination.graph as Phase5Result["graph"],
+    coverage: coordination.coverage as Phase5Result["coverage"],
+    source: coordination.source as Phase5Result["source"],
+    limitations: Array.isArray(coordination.limitations) ? coordination.limitations as string[] : [],
+  };
+}
+
 export default function HomePage() {
   const [postUrl, setPostUrl] = useState("");
   const [reportId, setReportId] = useState<string | null>(null);
+  const [reportData, setReportData] = useState<ReportPayload | null>(null);
   const [ingestion, setIngestion] = useState<IngestionResult | null>(null);
   const [claimRun, setClaimRun] = useState<ClaimRun | null>(null);
   const [narrativeRun, setNarrativeRun] = useState<NarrativeRun | null>(null);
   const [mediaItems, setMediaItems] = useState<MediaDescriptor[]>([]);
   const [mediaRuns, setMediaRuns] = useState<Record<number, MediaAssessmentRun>>({});
+  const [phase5Run, setPhase5Run] = useState<Phase5Result | null>(null);
+  const [accountRun, setAccountRun] = useState<AccountCheckRun | null>(null);
+  const [history, setHistory] = useState<ReportHistorySummary[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [accountUsername, setAccountUsername] = useState("");
   const [narrativeQuery, setNarrativeQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +231,47 @@ export default function HomePage() {
     });
   }, [narrativeRun]);
 
+  async function loadReport(id: string): Promise<ReportPayload> {
+    const response = await fetch(`/api/reports/${id}`, { cache: "no-store" });
+    const payload = await readJson<ReportPayload & ApiError>(response);
+    setReportData(payload);
+    setMediaItems(payload.media ?? []);
+    return payload;
+  }
+
+  async function refreshHistory() {
+    const response = await fetch("/api/reports?limit=30", { cache: "no-store" });
+    const payload = await readJson<{ data: ReportHistorySummary[] } & ApiError>(response);
+    setHistory(payload.data);
+  }
+
+  async function openSavedReport(id: string) {
+    setBusy("history");
+    setError(null);
+    setNotice(null);
+    setReportId(id);
+    setClaimRun(null);
+    setNarrativeRun(null);
+    setMediaRuns({});
+    setPhase5Run(null);
+    setAccountRun(null);
+    try {
+      const report = await loadReport(id);
+      setIngestion({ reportId: id, inputType: report.inputType, status: report.status, sourceMeta: { creditsUsed: report.creditsUsed, cacheKey: typeof report.sourceMeta.cacheKey === "string" ? report.sourceMeta.cacheKey : undefined } });
+      const savedClaim = getFeaturePayload<ClaimRun>(report, "claim_verification");
+      if (savedClaim) setClaimRun(savedClaim);
+      const savedNarrative = getFeaturePayload<{ result?: NarrativeEvolutionResult; providerUsage?: NarrativeRun["providerUsage"]; source?: "cache" | "refresh" }>(report, "narrative_evolution");
+      if (savedNarrative?.result) setNarrativeRun({ result: savedNarrative.result, providerUsage: savedNarrative.providerUsage ?? { requestCount: 0, cacheHits: 0, creditsUsed: 0, requests: [] }, source: savedNarrative.source ?? "cache" });
+      setPhase5Run(savedPhase5(report));
+      setHistoryOpen(false);
+      setNotice("Saved report loaded. No provider request was made.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "saved_report_load_failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function analyzePost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy("analyze");
@@ -162,6 +282,9 @@ export default function HomePage() {
     setNarrativeQuery("");
     setMediaItems([]);
     setMediaRuns({});
+    setReportData(null);
+    setPhase5Run(null);
+    setAccountRun(null);
     setIngestion(null);
     setReportId(null);
     try {
@@ -173,20 +296,26 @@ export default function HomePage() {
       const result = await readJson<IngestionResult & ApiError>(response);
       setIngestion(result);
       setReportId(result.reportId);
-      if (result.inputType === "post") {
-        try {
-          const reportResponse = await fetch(`/api/reports/${result.reportId}`);
-          const reportData = await readJson<{ media?: MediaDescriptor[] } & ApiError>(reportResponse);
-          setMediaItems(reportData.media ?? []);
-        } catch {
-          setNotice("Post lookup completed, but cached media could not be loaded.");
-        }
-      }
-      if (result.inputType !== "post") {
-        setNotice("Claim review requires a post URL.");
+      try {
+        const submitted = new URL(postUrl);
+        const firstPathSegment = submitted.pathname.split("/").filter(Boolean)[0];
+        if (firstPathSegment && !/^\d+$/.test(firstPathSegment)) setAccountUsername(firstPathSegment.replace(/^@/, ""));
+      } catch { /* The ingestion route returns a field-safe invalid URL error. */ }
+      let loadedReport: ReportPayload | null = null;
+      try { loadedReport = await loadReport(result.reportId); }
+      catch { setNotice("Collection completed, but saved report details could not be loaded."); }
+      if (result.inputType === "profile") {
+        setNotice("Profile report is ready. Run account behavior analysis when you want provider-backed account data.");
         return;
       }
-      await extractClaims(result.reportId);
+      const [claimOutcome, phase5Outcome] = await Promise.allSettled([
+        extractClaims(result.reportId),
+        fetch(`/api/reports/${result.reportId}/phase5`, { method: "POST" }).then((response) => readJson<{ result: Phase5Result } & ApiError>(response)),
+      ]);
+      if (phase5Outcome.status === "fulfilled") setPhase5Run(phase5Outcome.value.result);
+      if (claimOutcome.status === "rejected") setError("claim_extraction_failed");
+      if (phase5Outcome.status === "rejected") setNotice("Trend and amplification panels are unavailable for this report.");
+      if (loadedReport) await loadReport(result.reportId).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "analysis_failed");
     } finally {
@@ -204,6 +333,7 @@ export default function HomePage() {
       setClaimRun(payload.result);
       setRelationDrafts(Object.fromEntries(payload.result.evidence.map((item) => [item.id, item.relation])));
       setNotice(null);
+      await loadReport(id).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "claim_extraction_failed");
     } finally {
@@ -229,6 +359,7 @@ export default function HomePage() {
       const latestAudit = payload.result.providerUsage.requestAudits.at(-1);
       const used = latestAudit?.creditsUsed;
       setNotice(latestAudit?.cacheHit ? "Search results loaded from cache. New credits used: 0." : `Source search complete. Actual ScrapeBadger usage: ${used ?? "unknown"} credits; documented charge: ${payload.result.providerUsage.documentedCreditsPerRequest ?? 5}.`);
+      await loadReport(reportId).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "claim_search_failed");
     } finally {
@@ -253,6 +384,7 @@ export default function HomePage() {
       setClaimRun(payload.result);
       setRelationDrafts(Object.fromEntries(payload.result.evidence.map((item) => [item.id, item.relation])));
       setNotice("Evidence review saved.");
+      await loadReport(reportId).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "claim_review_failed");
     } finally {
@@ -281,6 +413,7 @@ export default function HomePage() {
       });
       const payload = await readJson<NarrativeRun & ApiError>(response);
       setNarrativeRun(payload);
+      await loadReport(reportId).catch(() => undefined);
       if (action === "cached_analysis") {
         setNotice("Saved-data analysis complete. This action makes no ScrapeBadger request and uses no paid search.");
       } else {
@@ -312,6 +445,7 @@ export default function HomePage() {
       });
       const run = await readJson<MediaAssessmentRun & ApiError>(response);
       setMediaRuns((current) => ({ ...current, [mediaIndex]: run }));
+      await loadReport(reportId).catch(() => undefined);
       if (action === "cached") {
         setNotice("Saved media results loaded. No provider requests were made.");
       } else {
@@ -328,6 +462,42 @@ export default function HomePage() {
     }
   }
 
+  async function analyzeAccount(username: string, refresh = false) {
+    const normalized = username.trim().replace(/^@/, "");
+    if (!normalized) {
+      setError("Enter an account username.");
+      return;
+    }
+    setBusy("account");
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/accounts/analyze", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: normalized, refresh, maxItems: 10 }),
+      });
+      const result = await readJson<AccountCheckRun & ApiError>(response);
+      setAccountRun(result);
+      setNotice(result.source === "cache" || result.source === "local_cache"
+        ? "Saved account assessment loaded. New provider usage: 0."
+        : `Account assessment complete. Actual ScrapeBadger usage: ${result.totalCreditsUsed} credits across ${result.requestCount} requests.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "account_analysis_failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function showHistory() {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    if (next) {
+      try { await refreshHistory(); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : "report_history_failed"); }
+    }
+  }
+
   return (
     <main className={styles.appShell}>
       <header className={styles.topBar}>
@@ -335,14 +505,40 @@ export default function HomePage() {
           <span className={styles.brandMark} aria-hidden="true">XI</span>
           <span>X Integrity</span>
         </a>
-        <span className={styles.topBarMeta}>INVESTIGATION</span>
+        <div className={styles.topBarActions}>
+          <span className={styles.topBarMeta}>LIVE INVESTIGATION</span>
+          <button className={styles.historyButton} type="button" onClick={() => void showHistory()} aria-expanded={historyOpen}>
+            {historyOpen ? "Close history" : "Report history"}
+          </button>
+        </div>
       </header>
+
+      {historyOpen && (
+        <div className={styles.historyBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+          <aside className={styles.historyDrawer} aria-label="Saved reports">
+            <div className={styles.historyHeading}>
+              <div><p className={styles.eyebrow}>SESSION ARCHIVE</p><h2>Saved investigations</h2></div>
+              <button className={styles.historyClose} type="button" onClick={() => setHistoryOpen(false)} aria-label="Close report history">×</button>
+            </div>
+            {history.length ? <ul className={styles.historyList}>{history.map((item) => (
+              <li key={item.id}>
+                <button type="button" onClick={() => void openSavedReport(item.id)} disabled={busy !== null}>
+                  <span className={styles.historyType}>{item.inputType === "post" ? "POST" : "PROFILE"}</span>
+                  <strong>{item.canonicalUrl}</strong>
+                  <span>{statusLabel(item.status)} · {item.creditsUsed} collection credits</span>
+                  <time dateTime={item.createdAt}>{formatTimestamp(item.createdAt)}</time>
+                </button>
+              </li>
+            ))}</ul> : <div className={styles.historyEmpty}>No saved reports are available in this browser session.</div>}
+          </aside>
+        </div>
+      )}
 
       <section className={styles.workspace}>
         <div className={styles.pageHeading}>
           <div>
-            <p className={styles.eyebrow}>PUBLIC POST INVESTIGATION</p>
-            <h1>Claim evidence</h1>
+            <p className={styles.eyebrow}>PUBLIC X INVESTIGATION</p>
+            <h1>Investigation workspace</h1>
           </div>
           {reportId && <span className={styles.reportRef}>Report {reportId.slice(0, 8)}</span>}
         </div>
@@ -390,6 +586,33 @@ export default function HomePage() {
               <strong>{claimRun?.postId ?? "—"}</strong>
             </div>
           </section>
+        )}
+
+        {reportData && (
+          <>
+            <section className={styles.accountRunPanel} aria-labelledby="account-run-title">
+                <div>
+                  <p className={styles.eyebrow}>PHASE 4 · ACCOUNT BEHAVIOR</p>
+                  <h2 id="account-run-title">Account assessment</h2>
+                  <p>One profile lookup and one recent-post lookup may run when no saved assessment exists. Actual usage is reported after the request.</p>
+                </div>
+                <div className={styles.accountRunControls}>
+                  <label><span>Username</span><input value={accountUsername} maxLength={15} onChange={(event) => setAccountUsername(event.target.value.replace(/^@/, ""))} placeholder="account" /></label>
+                  <button className={styles.primaryButton} type="button" disabled={busy !== null || !accountUsername.trim()} onClick={() => void analyzeAccount(accountUsername)}>{busy === "account" ? "Checking…" : "Check account"}</button>
+                  {accountRun && <button className={styles.quietButton} type="button" disabled={busy !== null} onClick={() => void analyzeAccount(accountUsername, true)}>Refresh data</button>}
+                </div>
+                {accountRun && <div className={styles.accountUsage}>{accountRun.result.analyzedAccountCount} accounts · {accountRun.result.assessments.length} assessments · {accountRun.totalCreditsUsed} actual ScrapeBadger credits · {accountRun.requestCount} requests · {statusLabel(accountRun.result.aggregate.status)}</div>}
+            </section>
+            <InvestigationDashboard
+              report={reportData}
+              claimRun={claimRun}
+              narrativeRun={narrativeRun}
+              phase5Run={phase5Run}
+              accountRun={accountRun?.result}
+              mediaRuns={mediaRuns}
+              coordinationMap={phase5Run ? <CoordinationMap graph={phase5Run.graph} narrativeStatus={phase5Run.narrative.status} postBoostStatus={phase5Run.postBoost.status} /> : undefined}
+            />
+          </>
         )}
 
         {reportId && (

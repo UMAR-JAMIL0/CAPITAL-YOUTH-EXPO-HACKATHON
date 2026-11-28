@@ -14,7 +14,7 @@ This plan joins the remaining Phase 6–10 work into an executable order. Phases
 | Phase 6 — Narrative evolution | Analyzer, immutable snapshots, session-scoped cache/refresh route, timeline UI, and tests implemented | Apply migration `0006_narrative_evolution.sql`; validate live provider quota before use |
 | Phase 7 — Claim verification | Claim extraction, Bing source search, human evidence review, persistence, routes, UI, and tests implemented | Apply migration `0005_claim_verification.sql`; keep automated entailment out until a provider contract is verified |
 | Phase 8 — Deepfake and image reuse | Sightengine and SerpApi adapters, safe media fetch, per-provider cache, session-scoped route, media UI, and tests implemented | Apply migration `0007_media_assessment.sql`; configure rotated SerpApi key and verify account quotas; near-duplicate analysis remains deferred |
-| Phase 9 — Investigation UI and history | Post workspace has claim, narrative, and media panels | Add profile workflow, report history, coordination graph panels, and broader mobile/accessibility validation |
+| Phase 9 — Investigation UI and history | Responsive post/profile workspace, session history, animated all-feature dashboard, coordination graph, claim review, narrative timeline, and per-photo media panels implemented | Verify populated screens against configured Supabase data; complete deployed keyboard/screen-reader/high-zoom review |
 | Phase 10 — Deployment and demo validation | Plan only | Hosting/Supabase setup, migrations, secrets, policy/retention review, staged demo and rollback rehearsal |
 
 ## 2. Implementation Order

@@ -5,10 +5,11 @@ import type {
   ReportCreateInput,
   ReportEvent,
   ReportRecord,
+  ReportHistorySummary,
 } from "../contracts/reports.ts";
 import type { AnalysisResult } from "../contracts/analysis.ts";
 
-import { reportRecordSchema } from "../contracts/reports.ts";
+import { reportRecordSchema, reportHistorySummarySchema } from "../contracts/reports.ts";
 
 type UUID = string;
 
@@ -132,6 +133,32 @@ export async function getReportForSession(
 
   if (error) throw repositoryError("report_read_failed", error);
   return data ? mapReportRow(data as Record<string, unknown>) : null;
+}
+
+export async function listReportsForSession(
+  sessionId: UUID,
+  limit = 20,
+): Promise<ReportHistorySummary[]> {
+  const db = getSupabaseAdmin();
+  const boundedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(50, Math.trunc(limit))) : 20;
+  const { data, error } = await db
+    .from("analysis_reports")
+    .select("id,input_url,canonical_url,input_type,status,overall_status,credits_used,created_at,completed_at")
+    .eq("session_id", sessionId)
+    .order("created_at", { ascending: false })
+    .limit(boundedLimit);
+  if (error) throw repositoryError("report_history_read_failed", error);
+  return (data ?? []).map((row) => reportHistorySummarySchema.parse({
+    id: row.id,
+    inputUrl: row.input_url,
+    canonicalUrl: row.canonical_url,
+    inputType: row.input_type,
+    status: row.status,
+    overallStatus: row.overall_status ?? null,
+    creditsUsed: row.credits_used ?? 0,
+    createdAt: row.created_at,
+    completedAt: row.completed_at ?? null,
+  }));
 }
 
 export async function getReportDetailsForSession(

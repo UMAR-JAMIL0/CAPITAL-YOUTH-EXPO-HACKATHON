@@ -39,10 +39,23 @@ export const reportEventSchema = z.object({
   payload: z.record(z.unknown()),
 });
 
+export const reportHistorySummarySchema = reportRecordSchema.pick({
+  id: true,
+  inputUrl: true,
+  canonicalUrl: true,
+  inputType: true,
+  status: true,
+  overallStatus: true,
+  creditsUsed: true,
+  createdAt: true,
+  completedAt: true,
+});
+
 export type InputType = z.infer<typeof inputTypeSchema>;
 export type ReportStatus = z.infer<typeof reportStatusSchema>;
 export type OverallStatus = z.infer<typeof overallStatusSchema>;
 export type ReportCreateInput = z.infer<typeof reportCreateInputSchema>;
 export type ReportRecord = z.infer<typeof reportRecordSchema>;
 export type ReportEvent = z.infer<typeof reportEventSchema>;
+export type ReportHistorySummary = z.infer<typeof reportHistorySummarySchema>;
 
