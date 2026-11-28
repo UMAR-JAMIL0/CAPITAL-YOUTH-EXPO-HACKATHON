@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { ActiveReport } from "../../lib/client/active-report.ts";
 import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
+import { readFeatureReportHistory, recordFeatureReportUse, type FeatureReportHistoryEntry } from "../../lib/client/feature-report-history.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
 import type { Claim, ClaimEvidence, ClaimVerificationResult } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
@@ -96,6 +97,7 @@ function normalizeFeatureError(message: string): string {
 
 function requestStatus(feature: FeatureDefinition, busy: string): { title: string; detail: string } {
   if (busy === "prepare") return { title: "Loading post report", detail: "Waiting for the report service to respond." };
+  if (busy === "history") return { title: "Restoring last-used post", detail: "Loading the saved report without collecting it again." };
   if (busy === "account") return { title: "Checking account", detail: "Waiting for account signals to load." };
   if (busy === "account-refresh") return { title: "Refreshing account data", detail: "Waiting for the provider response." };
   if (busy === "refresh") return { title: "Searching narrative sources", detail: "Waiting for search results and analysis." };
@@ -122,6 +124,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [postUrl, setPostUrl] = useState("");
   const [accountName, setAccountName] = useState("");
   const [accountHistory, setAccountHistory] = useState<AccountHistoryItem[]>([]);
+  const [postHistory, setPostHistory] = useState<FeatureReportHistoryEntry[]>([]);
   const [activeReport, setActiveReport] = useState<ActiveReport | null>(null);
   const [report, setReport] = useState<FeatureReport | null>(null);
   const [result, setResult] = useState<unknown>(null);
@@ -157,6 +160,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       }
     }
     if (!isAccount) {
+      setPostHistory(readFeatureReportHistory(feature.slug));
       void fetch("/api/health", { cache: "no-store" }).then((response) => {
         if (!response.ok) setStorageUnavailable(true);
       }).catch(() => setStorageUnavailable(true));
@@ -166,7 +170,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         .then((payload) => setAccountHistory(Array.isArray(payload.data) ? payload.data : []))
         .catch(() => setNotice("Saved account history is temporarily unavailable."));
     }
-  }, [isAccount]);
+  }, [feature.slug, isAccount]);
 
   const mediaChoices = useMemo(() => (report?.media ?? []).filter((item) => item.type === "photo" && (item.url || item.previewImageUrl)), [report]);
   const activeReportMatchesInput = activeReport?.inputType === "post" && sameReportUrl(activeReport.url, postUrl);
@@ -185,6 +189,9 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setActiveReport({ reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType });
     setPostUrl(loaded.canonicalUrl);
     rememberActiveReport({ reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType });
+    if (loaded.inputType === "post") {
+      setPostHistory(recordFeatureReportUse(feature.slug, { reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType }));
+    }
     setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
     return loaded;
   }
@@ -219,6 +226,22 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       setNotice(`Report ready (${collected.status}). Collection usage: ${collected.sourceMeta?.creditsUsed ?? "not reported"} credits.`);
     } catch (cause) {
       setError(normalizeFeatureError(cause instanceof Error ? cause.message : "report_prepare_failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function openRecentPost(item: FeatureReportHistoryEntry) {
+    setBusy("history");
+    setError(null);
+    setNotice(null);
+    setPostUrl(item.url);
+    setResult(null);
+    try {
+      await loadReportDetails(item.reportId);
+      setNotice("Last-used report restored. No ScrapeBadger collection request was made.");
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "saved_report_unavailable"));
     } finally {
       setBusy(null);
     }
@@ -467,6 +490,15 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
               <button className={styles.primaryButton} type="submit" disabled={!postUrl.trim() || busy !== null}>{busy === "prepare" ? <><span className={styles.spinner} /> Loading report</> : activeReportMatchesInput ? "Load active report" : "Prepare report"}</button>
             </form>
             <p className={styles.costNote}>Preparing a new report can use ScrapeBadger. The active report is reused across feature pages in this browser session. Feature requests run only when you select an analysis action.</p>
+            <section className={styles.postHistory} aria-labelledby="last-used-posts-title">
+              <div className={styles.accountHistoryHeading}><h3 id="last-used-posts-title">Last used on this page</h3><span>This tab</span></div>
+              {postHistory.length ? <ul>{postHistory.map((item) => <li key={item.reportId}>
+                <button type="button" onClick={() => void openRecentPost(item)} disabled={busy !== null} aria-pressed={activeReport?.reportId === item.reportId}>
+                  <strong title={item.url}>{item.url}</strong>
+                  <span>Last used {date(item.lastUsedAt)}</span>
+                </button>
+              </li>)}</ul> : <p>No posts used on this page yet.</p>}
+            </section>
           </section>
 
           {report && (
