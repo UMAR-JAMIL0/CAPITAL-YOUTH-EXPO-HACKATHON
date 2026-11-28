@@ -20,10 +20,11 @@
 .graphHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; border-bottom: 1px solid rgb(220 233 214 / 14%); padding: 18px 20px 16px; }
 .graphHeader h3 { margin: 3px 0 5px; color: #f8f5eb; font-size: 16px; font-weight: 680; }
 .graphHeader p { max-width: 650px; margin: 0; color: #c2d0c2; font-size: 11px; line-height: 1.55; }
-.graphEyebrow { color: #d6a04a !important; font-size: 9px !important; font-weight: 780; letter-spacing: .14em; text-transform: uppercase; }
-.stateBadge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; border: 1px solid; border-radius: 999px; padding: 7px 10px; font-size: 9px; font-weight: 760; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.graphEyebrow { color: #d6a04a !important; font-size: 9px !important; font-weight: 780; text-transform: uppercase; }
+.stateBadge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; border: 1px solid; border-radius: 999px; padding: 7px 10px; font-size: 9px; font-weight: 760; text-transform: uppercase; white-space: nowrap; }
 .stateBadgeNormal { border-color: rgb(130 155 112 / 60%); background: rgb(130 155 112 / 16%); color: #cce0c5; }
 .stateBadgeAlert { border-color: rgb(223 109 92 / 68%); background: rgb(223 109 92 / 16%); color: #ffd0c8; }
+.stateBadgeNeutral { border-color: rgb(211 163 79 / 52%); background: rgb(211 163 79 / 12%); color: #f0d79e; }
 .stateDot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px rgb(255 255 255 / 8%); }
 .canvasWrap { position: relative; min-height: 390px; }
 .svg { display: block; width: 100%; min-height: 390px; cursor: crosshair; }
@@ -42,7 +43,7 @@
 .coreAlert { fill: #d85e55; stroke: #ffb9a8; }
 .coreDot { fill: #263b32; }
 .coreLabel { fill: #fff8e5; font-size: 11px; font-weight: 760; }
-.coreSubLabel { fill: #f7d993; font-size: 9px; font-weight: 720; letter-spacing: .07em; }
+.coreSubLabel { fill: #f7d993; font-size: 9px; font-weight: 720; }
 .frameAlert .coreSubLabel { fill: #ffc2b3; }
 .graphLegend { position: absolute; bottom: 12px; left: 16px; display: flex; flex-wrap: wrap; gap: 9px 16px; color: #c8d5c7; font-size: 9px; }
 .graphLegend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -59,7 +60,7 @@
 .signalRisk { color: #ed8777; }
 .signalHuman { color: #8db791; }
 .signalContext { color: #dfb76b; }
-.graphFooter { display: flex; flex-wrap: wrap; gap: 10px 20px; border-top: 1px solid rgb(220 233 214 / 14%); padding: 10px 18px; color: #9fb39f; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+.graphFooter { display: flex; flex-wrap: wrap; gap: 10px 20px; border-top: 1px solid rgb(220 233 214 / 14%); padding: 10px 18px; color: #9fb39f; font-size: 9px; text-transform: uppercase; }
 .graphFooter span + span::before { margin-right: 20px; color: #597160; content: "•"; }
 @keyframes drawLine { from { stroke-dashoffset: 28; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
 @keyframes nodeIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }

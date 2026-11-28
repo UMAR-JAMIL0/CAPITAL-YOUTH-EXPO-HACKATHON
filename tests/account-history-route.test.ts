@@ -55,6 +55,25 @@ describe("session-scoped account history route", () => {
       username: "example",
       sourceProvider: "scrapebadger",
       assessmentResult: { status: "insufficient_data" },
+      normalizedProfile: {
+        providerId: "account-1",
+        username: "example",
+        displayName: "Example",
+        description: null,
+        profileImageUrl: null,
+        profileBannerUrl: null,
+        createdAt: "2024-06-12T00:00:00.000Z",
+        followersCount: 42,
+        followingCount: 18,
+        tweetCount: 305,
+        listedCount: null,
+        verified: false,
+        verifiedType: null,
+        blueVerified: false,
+        protected: false,
+        sourceRole: "author",
+      },
+      normalizedTweets: [],
       sourceMeta: {},
       totalCreditsUsed: 22,
       requestCount: 2,
@@ -67,6 +86,8 @@ describe("session-scoped account history route", () => {
     const payload = await response.json();
     expect(state.sessionIds).toEqual([sessionA]);
     expect(payload.data.map((row: { username: string }) => row.username)).toEqual(["example"]);
+    expect(payload.data[0].profile).toMatchObject({ username: "example", createdAt: "2024-06-12T00:00:00.000Z" });
+    expect(payload.data[0].graph).toBeNull();
     expect(payload.data[0]).not.toHaveProperty("normalizedTweets");
     expect(payload.data[0]).not.toHaveProperty("rawProfile");
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { AccountBehaviorGraph, AccountBehaviorResult, AccountBehaviorAssessment, BehaviorSignal } from "../../lib/contracts/account-behavior.ts";
+import type { AccountBehaviorGraph, AccountBehaviorAssessment, BehaviorSignal } from "../../lib/contracts/account-behavior.ts";
 import type { NormalizedAccount } from "../../lib/contracts/source.ts";
 import styles from "./AccountSemanticGraph.module.css";
 
@@ -30,7 +30,6 @@ function signalColor(signal: BehaviorSignal): string {
   if (signal.direction === "lowers") return "#7da27f";
   return "#d3a34f";
 }
-
 function signalTone(signal: BehaviorSignal): string {
   if (signal.direction === "raises") return styles.signalRisk;
   if (signal.direction === "lowers") return styles.signalHuman;
@@ -48,7 +47,7 @@ function signalPoint(signal: BehaviorSignal, index: number, total: number, seman
   const angle = base + (index % 2 === 0 ? -1 : 1) * (0.14 + sameCategoryIndex * 0.03);
   // Semantic distance is the API's normalized distance from the automation
   // pattern: closer nodes sit nearer the account core and feel more urgent.
-  const radius = 112 + (1 - semanticDistance) * 80 + (index % 3) * 34;
+  const radius = 112 + semanticDistance * 80 + (index % 3) * 34;
   return { x: CENTER.x + Math.cos(angle) * radius, y: CENTER.y + Math.sin(angle) * radius * 0.76 };
 }
 
@@ -56,8 +55,8 @@ export default function AccountSemanticGraph({ assessment, profile, threshold, g
   const [hovered, setHovered] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const signals = assessment?.signals ?? [];
-  const score = assessment?.score ?? 0;
   const isElevated = graph?.isAboveThreshold ?? (assessment?.score !== null && assessment?.score !== undefined && assessment.score >= threshold);
+  const isUnclear = assessment?.score == null;
   const graphSignals = useMemo(() => new Map((graph?.nodes ?? []).filter((node) => node.type === "signal").map((node) => [String(node.metadata.code ?? node.id), node])), [graph]);
   const active = signals.find((signal) => signal.code === (selected ?? hovered));
   const points = useMemo(() => signals.map((signal, index) => ({
@@ -76,9 +75,9 @@ export default function AccountSemanticGraph({ assessment, profile, threshold, g
           <h3>Behavior signals around @{accountLabel}</h3>
           <p>Distance from the account reflects signal strength. Red points increase automation likelihood; sage points support ordinary human behavior.</p>
         </div>
-        <div className={`${styles.stateBadge} ${isElevated ? styles.stateBadgeAlert : styles.stateBadgeNormal}`}>
+        <div className={`${styles.stateBadge} ${isElevated ? styles.stateBadgeAlert : isUnclear ? styles.stateBadgeNeutral : styles.stateBadgeNormal}`}>
           <span className={styles.stateDot} />
-          {isElevated ? "Elevated automation signal" : "Human pattern baseline"}
+          {isElevated ? "Elevated automation signal" : isUnclear ? "Insufficient behavior data" : "Human pattern baseline"}
         </div>
       </div>
 
@@ -160,5 +159,3 @@ export default function AccountSemanticGraph({ assessment, profile, threshold, g
     </div>
   );
 }
-
-export type { AccountBehaviorResult };

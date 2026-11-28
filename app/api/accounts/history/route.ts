@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { listAccountAnalysisHistory } from "../../../../lib/repositories/account-analysis-cache.ts";
 import { listLocalAccountCacheForSession } from "../../../../lib/server/local-account-cache.ts";
 import { readSessionIdFromCookieHeader } from "../../../../lib/server/session.ts";
+import { buildAccountBehaviorGraph } from "../../../../lib/analysis/account-behavior/graph.ts";
+import { normalizedAccountSchema } from "../../../../lib/contracts/source.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -13,18 +15,23 @@ function summary(item: {
   username: string;
   sourceProvider?: string;
   assessmentResult: unknown;
+  normalizedProfile?: unknown;
+  normalizedTweets?: unknown[];
   sourceMeta?: Record<string, unknown>;
   totalCreditsUsed: number;
   requestCount: number;
   fetchedAt: string;
   expiresAt: string;
 }) {
+  const parsedProfile = normalizedAccountSchema.safeParse(item.normalizedProfile);
   return {
     cacheKey: item.cacheKey,
     providerAccountId: item.providerAccountId ?? null,
     username: item.username,
     sourceProvider: item.sourceProvider ?? "scrapebadger",
     assessmentResult: item.assessmentResult,
+    profile: parsedProfile.success ? parsedProfile.data : null,
+    graph: buildAccountBehaviorGraph(item.normalizedProfile, item.normalizedTweets ?? [], item.assessmentResult),
     sourceMeta: item.sourceMeta ?? {},
     totalCreditsUsed: item.totalCreditsUsed,
     requestCount: item.requestCount,

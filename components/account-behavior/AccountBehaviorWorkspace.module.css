@@ -1,12 +1,12 @@
 .workspace { width: min(100%, 1220px); margin: 0 auto; }
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; border-bottom: 1px solid #d5cdb9; padding-bottom: 20px; }
-.eyebrow,.sectionKicker { margin: 0 0 7px; color: #687c5b; font-size: 9px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
-.hero h1 { margin: 0; color: #263b32; font-size: clamp(25px, 4vw, 36px); font-weight: 730; letter-spacing: -.03em; }
+.eyebrow,.sectionKicker { margin: 0 0 7px; color: #687c5b; font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.hero h1 { margin: 0; color: #263b32; font-size: 32px; font-weight: 730; }
 .intro { max-width: 680px; margin: 8px 0 0; color: #5c6c60; font-size: 13px; line-height: 1.6; }
 .heroSignal { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 9px; border: 1px solid #c9d8c5; border-radius: 5px; padding: 9px 11px; background: #f7f8f1; color: #315a43; }
 .heroSignalDot { width: 8px; height: 8px; border-radius: 50%; background: #719d79; box-shadow: 0 0 0 4px rgb(113 157 121 / 16%); }
 .heroSignal span:last-child { display: flex; flex-direction: column; gap: 2px; }
-.heroSignal strong { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.heroSignal strong { font-size: 10px; text-transform: uppercase; }
 .heroSignal small { color: #76857a; font-size: 9px; }
 .inputCard { margin-top: 22px; border: 1px solid #c9d6c8; border-radius: 7px; padding: 17px 18px; background: #f8f8f1; box-shadow: 0 8px 25px rgb(38 59 50 / 5%); }
 .inputCopy h2 { margin: 0; color: #294a38; font-size: 18px; }
@@ -61,7 +61,7 @@
 .resultHeader p { max-width: 720px; margin: 5px 0 0; color: #cad8ca; font-size: 11px; line-height: 1.55; }
 .resultHeader .sectionKicker { color: #c5d59f; }
 .verdict { display: flex; min-width: 126px; flex-direction: column; align-items: flex-end; gap: 2px; border-left: 1px solid rgb(220 233 214 / 20%); padding-left: 15px; text-align: right; }
-.verdict span { font-size: 9px; font-weight: 800; letter-spacing: .1em; }
+.verdict span { font-size: 9px; font-weight: 800; }
 .verdict strong { font-size: 27px; line-height: 1; font-variant-numeric: tabular-nums; }
 .verdict small { color: #b9cbb8; font-size: 10px; text-transform: capitalize; }
 .verdictNormal span,.verdictNormal strong { color: #d6bd76; }
@@ -69,7 +69,7 @@
 .metricStrip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 15px 0; border-top: 1px solid #526e5a; border-bottom: 1px solid #526e5a; background: rgb(16 44 31 / 22%); }
 .metricStrip > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; border-right: 1px solid #526e5a; padding: 11px 12px; }
 .metricStrip > div:last-child { border-right: 0; }
-.metricStrip span { color: #bccdbd; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
+.metricStrip span { color: #bccdbd; font-size: 9px; text-transform: uppercase; }
 .metricStrip strong { overflow: hidden; color: #e7cf83; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
 .bodyGrid { display: grid; grid-template-columns: minmax(0,1fr) 270px; gap: 14px; align-items: start; }
 .graphColumn { min-width: 0; }
@@ -116,6 +116,7 @@
   .coverage,.profileMeta { margin-top: 0; }
 }
 @media (max-width: 680px) {
+  .hero h1 { font-size: 26px; }
   .form { align-items: stretch; flex-direction: column; }
   .form button { width: 100%; }
   .historyRail,.tweetGrid { grid-template-columns: 1fr; }
