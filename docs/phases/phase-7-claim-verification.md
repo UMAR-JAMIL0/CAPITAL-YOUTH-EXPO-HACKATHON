@@ -1,6 +1,6 @@
 # Phase 7 — Claim Verification
 
-Status: Implemented with a verified ScrapeBadger Bing-search adapter; Makerend integration remains unverified
+Status: Implemented with DeepSeek Search and content-backed source-relation assessment
 Estimated effort: 8–12 focused hours
 Depends on: Phase 2 evidence/report contracts, Phase 3 focal post ingestion, Phase 6 narrative context
 Primary output: atomic claims with source-linked evidence assessments and explicit uncertainty
@@ -24,15 +24,9 @@ Avoid presenting these as a universal truth verdict. Show source count, publicat
 
 ## 2. Provider feasibility and verified implementation
 
-Makerend remains unverified for claim extraction, search, citations, authentication, pricing, rate limits, retention, and response schema. Phase 7 therefore uses the documented ScrapeBadger Bing web-search endpoint for source discovery, with relation assessment left for human review. Before adding Makerend:
+Makerend Responses API probes returned HTTP 503, so it is not used for claim evidence. DeepSeek's official Search API is verified at `POST https://api.deepseek.com/v1/tools/search`; it accepts a query, a result count from 1 to 50, and `need_content: true`. One controlled search returned four source URLs with page content. One small Chat Completions check returned structured JSON and token usage. The tested Search response did not report credit cost, so usage is recorded as unknown rather than estimated.
 
-1. Read the current Makerend official API docs or installed skill instructions.
-2. Record exact endpoints, request/response schemas, pricing, usage headers, rate limits, attribution requirements, and data retention rules in `docs/provider-capability-matrix.md`.
-3. Use a no-cost/mock request if available; otherwise perform only the one explicitly selected controlled call required to validate the adapter.
-4. Confirm the provider returns source URLs and usable source metadata. If it only returns generated prose, use a separate search provider for evidence retrieval and do not treat prose as evidence.
-5. Keep provider adapters replaceable and place credentials server-side.
-
-Verified endpoint: `GET /v1/bing/search?query=&market=&count=&offset=&safe_search=`. ScrapeBadger's official endpoint documentation states a fixed **5 credits per request**, with a `count` range from 1 to 50. Phase 7 allows at most 50 results, stores actual `X-Credits-Used`, and rejects any observed response above 99 credits. The implementation never relies on result count to estimate the charge. Bing snippets are contextual sources, not automatic support/contradiction classifications.
+The implementation searches up to 10 candidates by default and keeps at most four normalized hostnames per claim. A second `POST https://api.deepseek.com/v1/chat/completions` compares the exact claim with the returned page content. A support or contradiction relation is accepted only when the classifier returns a URL from the Search API and a verbatim excerpt found in that URL's content. If fewer than three domains have page content, the classifier is not called. Completed results are cached locally for 24 hours. The API key is server-side in `DEEPSEEK_API_KEY`.
 
 ## 3. Claim extraction
 
@@ -62,15 +56,13 @@ Implemented files:
 
 ### Retrieval sequence
 
-1. Generate a default query from the exact atomic claim; a user may refine the query explicitly.
-2. Retrieve one Bing web-search page through ScrapeBadger using documented `count` (1–50), market, offset, and safe-search parameters.
-3. Deduplicate by canonical URL, publisher, and content identity.
-4. Fetch/extract page metadata only through a safe provider interface; do not build an arbitrary URL fetcher that can access localhost, private networks, metadata services, or unsupported schemes.
-5. Save source URL, canonical URL, publisher/domain, title, publication/update date, retrieved-at time, snippet/excerpt, content type, and provider provenance.
-6. Separate sources that repeat the same wire story or press release from independently reported sources.
-7. Compare each source against the exact atomic claim. Label the relation `supports`, `contradicts`, `context`, or `not_relevant`.
-8. Keep search results at `context` until the report owner reviews a source and explicitly marks it as supporting, contradicting, context, or not relevant.
-9. Aggregate to claim status only after checking for contradictory and missing evidence.
+1. Generate a query from the exact extracted claim; the report owner may refine it (maximum 128 characters).
+2. Call DeepSeek Search with `need_content: true` and up to 50 candidates (10 by default).
+3. Accept only HTTPS public result URLs returned by the Search API; deduplicate by normalized hostname and retain at most four.
+4. Keep each citation as context unless the Search API returned page content and the classifier produced an exact source URL plus a verbatim excerpt present in that content.
+5. If at least three independent hostnames have page content, classify all available sources in one DeepSeek Chat Completions request. Otherwise leave all relations as context and report insufficient coverage.
+6. Tally one decisive vote per normalized hostname. Require at least three decisive domains and a strict majority; ties are mixed evidence and fewer than three decisive domains remain insufficient.
+7. Show the focal tweet, each extracted fact, and its linked references in the animated evidence graph. Keep sources available for report-owner review.
 
 ### Source evaluation fields
 
@@ -81,11 +73,11 @@ Record observable attributes, not an opaque credibility score alone:
 - primary source, direct document, original reporting, syndicated copy, opinion, or unknown;
 - directness to the claim;
 - whether the excerpt directly supports or contradicts the proposition;
-- whether two results share the same underlying source;
+- whether two results share the same underlying source, when visible;
 - language and translation status;
 - retrieval failure or paywall limitation.
 
-Do not rank sources using political alignment or a single fixed publisher whitelist. Keep any heuristic explainable and allow a user to open the source.
+Do not rank sources using political alignment or a single fixed publisher whitelist. The count is based on normalized hostnames and does not prove editorial or organizational independence. Source relations are model-assisted and should be checked by opening the source.
 
 ## 5. Claim result contract and persistence
 

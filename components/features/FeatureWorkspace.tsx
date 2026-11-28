@@ -4,12 +4,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { ActiveReport } from "../../lib/client/active-report.ts";
 import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
-import type { Claim, ClaimEvidence } from "../../lib/contracts/claim-verification.ts";
+import type { Claim, ClaimEvidence, ClaimVerificationResult } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
 import type { MediaAssessmentRun, MediaDescriptor } from "../../lib/contracts/media-assessment.ts";
 import type { NarrativeEvolutionResult } from "../../lib/contracts/narrative-evolution.ts";
 import type { Phase5Result } from "../../lib/contracts/phase5-coordination.ts";
 import CoordinationMap from "../investigation/CoordinationMap.tsx";
+import ClaimEvidenceGraph from "../visualizations/ClaimEvidenceGraph.tsx";
 import { EvidenceSourceFlow, EvidenceTimeline, SignalScoreVisualization, type EvidenceEvent, type EvidenceSignal, type EvidenceSource } from "../visualizations/AnimatedVisualization.tsx";
 import styles from "./FeatureWorkspace.module.css";
 
@@ -19,15 +20,10 @@ type FeatureReport = {
   inputUrl: string;
   inputType: "post" | "profile";
   media: MediaDescriptor[];
+  postText?: string | null;
 };
 
-type ClaimRun = {
-  status: string;
-  claims: Claim[];
-  evidence: ClaimEvidence[];
-  providerUsage: { requestCount: number; creditsUsed: number | null; documentedCreditsPerRequest: number | null; requestAudits: Array<{ cacheHit: boolean; endpoint: string; creditsUsed: number | null }> };
-  limitations: string[];
-};
+type ClaimRun = ClaimVerificationResult;
 
 type AccountResponse = {
   source: string;
@@ -98,6 +94,29 @@ function normalizeFeatureError(message: string): string {
   return message.replaceAll("_", " ");
 }
 
+function requestStatus(feature: FeatureDefinition, busy: string): { title: string; detail: string } {
+  if (busy === "prepare") return { title: "Loading post report", detail: "Waiting for the report service to respond." };
+  if (busy === "account") return { title: "Checking account", detail: "Waiting for account signals to load." };
+  if (busy === "account-refresh") return { title: "Refreshing account data", detail: "Waiting for the provider response." };
+  if (busy === "refresh") return { title: "Searching narrative sources", detail: "Waiting for search results and analysis." };
+  if (busy === "refresh_media") return { title: "Assessing image", detail: "Waiting for media provider responses." };
+  if (busy === "cached") return { title: "Checking saved assessment", detail: "Waiting for the saved result." };
+  if (busy === "cached_analysis") return { title: "Analyzing saved snapshots", detail: "Waiting for the analysis to finish." };
+  return { title: feature.slug === "claim-verification" ? "Extracting claims" : "Running analysis", detail: "Waiting for the analysis service to respond." };
+}
+
+function RequestProgress({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className={styles.requestProgress} role="status" aria-live="polite" aria-atomic="true">
+      <div className={styles.requestProgressHead}>
+        <span className={styles.requestPulse} aria-hidden="true"><i /></span>
+        <span><strong>{title}</strong><small>{detail}</small></span>
+      </div>
+      <div className={styles.requestTrack} aria-hidden="true"><span /></div>
+    </div>
+  );
+}
+
 export default function FeatureWorkspace({ feature }: { feature: FeatureDefinition }) {
   const isAccount = feature.mode === "account";
   const [postUrl, setPostUrl] = useState("");
@@ -150,6 +169,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
   const mediaChoices = useMemo(() => (report?.media ?? []).filter((item) => item.type === "photo" && (item.url || item.previewImageUrl)), [report]);
   const activeReportMatchesInput = activeReport?.inputType === "post" && sameReportUrl(activeReport.url, postUrl);
+  const pendingRequest = busy ? requestStatus(feature, busy) : null;
 
   async function loadReportDetails(id: string): Promise<FeatureReport> {
     const response = await fetch(`/api/reports/${id}`, { cache: "no-store" });
@@ -303,14 +323,25 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setError(null);
     setNotice(null);
     try {
-      const response = await requestJson<{ result: ClaimRun; requestCreditGuard?: { documentedCreditsPerRequest: number; maxCreditsPerRequest: number } } & ApiError>(await fetch(`/api/reports/${report.id}/claims/${encodeURIComponent(claimId)}/search`, {
+      const response = await requestJson<{ result: ClaimRun } & ApiError>(await fetch(`/api/reports/${report.id}/claims/${encodeURIComponent(claimId)}/search`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(query.trim() ? { query: query.trim(), count: 10 } : { count: 10 }),
       }));
       setResult(response.result);
-      const audit = response.result.providerUsage.requestAudits.at(-1);
-      setNotice(audit?.cacheHit ? "Evidence results loaded from cache. New credits used: 0." : `Evidence search complete. Actual usage: ${audit?.creditsUsed ?? "not reported"} credits; documented charge: ${response.result.providerUsage.documentedCreditsPerRequest ?? response.requestCreditGuard?.documentedCreditsPerRequest ?? "unknown"}.`);
+      const audits = response.result.providerUsage.requestAudits.slice(-2);
+      const cacheOnly = audits.length > 0 && audits.every((audit) => audit.cacheHit);
+      if (response.result.limitations.includes("deepseek_api_key_missing")) {
+        setError("DeepSeek search is unavailable because the server API key is not configured.");
+      } else if (response.result.limitations.includes("deepseek_search_unavailable")) {
+        setError("DeepSeek Search is unavailable. No source was treated as supporting or contradicting the claim.");
+      } else if (cacheOnly) {
+        setNotice("Evidence results loaded from cache. No DeepSeek request was made.");
+      } else if (response.result.limitations.includes("deepseek_classification_unavailable")) {
+        setNotice("Search references were saved as context. Their relations could not be assessed.");
+      } else {
+        setNotice(`Evidence search complete. Provider-reported credit cost: ${response.result.providerUsage.creditsUsed ?? "not reported"}. Source assessments should be reviewed against the linked pages.`);
+      }
     } catch (cause) {
       setError(normalizeFeatureError(cause instanceof Error ? cause.message : "claim_search_failed"));
     } finally {
@@ -410,9 +441,10 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         </>
       )}
 
+      {pendingRequest && <RequestProgress title={pendingRequest.title} detail={pendingRequest.detail} />}
       {error && <div className={styles.alertError} role="alert">{error}</div>}
       {notice && <div className={styles.alertNotice} role="status">{notice}</div>}
-      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} claimAction={claimAction} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
+      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} report={report} claimAction={claimAction} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
       {!result && !error && <div className={styles.emptyState}><span className={styles.emptyMark}>{feature.phase.replace("PHASE ", "")}</span><div><strong>Ready when you are</strong><span>{isAccount ? "Enter a username to review the behavior signals." : "Load a report, then run this feature when you choose."}</span></div></div>}
     </section>
   );
@@ -431,8 +463,8 @@ function descriptionFor(slug: string): string {
   return descriptions[slug] ?? "Run this investigation feature against the selected public post.";
 }
 
-function FeatureResult({ feature, value, claimAction, onClaimSearch, onClaimReview }: { feature: FeatureDefinition; value: unknown; claimAction: string | null; onClaimSearch: (claimId: string, query: string) => void; onClaimReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
-  if (feature.slug === "claim-verification") return <ClaimResults value={value} claimAction={claimAction} onSearch={onClaimSearch} onReview={onClaimReview} />;
+function FeatureResult({ feature, value, report, claimAction, onClaimSearch, onClaimReview }: { feature: FeatureDefinition; value: unknown; report: FeatureReport | null; claimAction: string | null; onClaimSearch: (claimId: string, query: string) => void; onClaimReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+  if (feature.slug === "claim-verification") return <ClaimResults value={value} report={report} claimAction={claimAction} onSearch={onClaimSearch} onReview={onClaimReview} />;
   if (feature.slug === "narrative-evolution") return <NarrativeResults value={value} />;
   if (feature.slug === "account-behavior") return <AccountResults value={value} />;
   if (feature.slug === "coordination") return <CoordinationResults value={value} />;
@@ -445,10 +477,11 @@ function ResultHeader({ label, status, detail }: { label: string; status: unknow
   return <div className={styles.resultHeader}><div><p className={styles.eyebrow}>ASSESSMENT OUTPUT</p><h2>{label}</h2></div><span className={styles.status}>{string(status, "result available")}</span>{detail && <span className={styles.resultDetail}>{detail}</span>}</div>;
 }
 
-function ClaimResults({ value, claimAction, onSearch, onReview }: { value: unknown; claimAction: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+function ClaimResults({ value, report, claimAction, onSearch, onReview }: { value: unknown; report: FeatureReport | null; claimAction: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
   const run = record(value) as unknown as ClaimRun;
   return <section className={styles.results}>
     <ResultHeader label="Claim verification" status={run.status} detail={`${run.claims?.length ?? 0} claims · ${run.providerUsage?.requestCount ?? 0} evidence requests · ${run.providerUsage?.creditsUsed ?? "unknown"} credits`} />
+    <ClaimEvidenceGraph tweetText={report?.postText ?? ""} postId={run.postId} tweetUrl={report?.canonicalUrl} claims={run.claims ?? []} evidence={run.evidence ?? []} overallStatus={run.overallAssessment?.status} replayKey={run.claims?.map((claim) => `${claim.id}:${claim.status}`).join("|")} />
     {run.claims?.length ? <div className={styles.resultList}>{run.claims.map((claim) => <ClaimCard key={claim.id} claim={claim} evidence={(run.evidence ?? []).filter((item) => item.claimId === claim.id)} busy={claimAction} onSearch={onSearch} onReview={onReview} />)}</div> : <EmptyResult text="No checkable claims were returned for this post." />}
     <Limitations items={run.limitations ?? []} />
   </section>;
@@ -469,7 +502,9 @@ function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim
   return <article className={styles.resultItem}>
     <div className={styles.itemTop}><span className={styles.status}>{string(claim.status)}</span><span>Confidence {score(claim.confidence, true)}</span></div>
     <h3>{claim.text}</h3><p>{claim.explanation}</p>
-    {claim.checkability === "checkable" && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={500} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
+    {claim.checkability === "checkable" && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={128} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
+    {searchBusy && <RequestProgress title="Searching and checking source pages" detail="Waiting for DeepSeek search and comparison responses." />}
+    {reviewBusy && <RequestProgress title="Saving evidence review" detail="Waiting for the report to update." />}
     <EvidenceSourceFlow title="Cited evidence" sources={sources} replayKey={claim.id + ":" + evidence.map((item) => item.id + item.relation).join("|")} emptyMessage="No sources have been retrieved for this claim yet." />
     {evidence.map((item) => <div className={styles.evidenceSource} key={item.id}><a className={styles.sourceLink} href={item.url} target="_blank" rel="noreferrer"><strong>{item.publisher ?? item.domain}</strong><span>{item.title ?? item.relation}</span><small>{item.excerpt}</small></a><label><span>Evidence relation</span><select value={relations[item.id] ?? item.relation} onChange={(event) => setRelations((current) => ({ ...current, [item.id]: event.target.value as ClaimEvidence["relation"] }))}><option value="supports">Supports</option><option value="contradicts">Contradicts</option><option value="context">Context</option><option value="not_relevant">Not relevant</option></select></label></div>)}
     {evidence.length > 0 && <button className={styles.reviewButton} type="button" disabled={busy !== null} onClick={() => onReview(claim.id, evidence.map((item) => ({ evidenceId: item.id, relation: relations[item.id] ?? item.relation })))}>{reviewBusy ? "Saving review" : "Save evidence review"}</button>}

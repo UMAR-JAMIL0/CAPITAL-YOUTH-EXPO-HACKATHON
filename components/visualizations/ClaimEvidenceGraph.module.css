@@ -1,0 +1,107 @@
+.graphSection { min-width: 0; margin-top: 18px; border: 1px solid #405d4b; border-radius: 6px; padding: 16px; background: #102f25; color: #f5f2e8; }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.heading { min-width: 0; }
+.eyebrow { margin: 0 0 4px; color: #b7c8ae; font-size: 9px; font-weight: 780; letter-spacing: .11em; }
+.heading h3 { margin: 0; color: #fff9e9; font-size: 15px; }
+.heading p { margin: 5px 0 0; color: #c2d0c4; font-size: 10px; line-height: 1.5; }
+.headerActions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.replay { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid #879b7d; border-radius: 50%; background: #1e4835; color: #f1d26e; cursor: pointer; transition: background 140ms ease, transform 140ms ease; }
+.replay:hover { transform: rotate(-18deg); background: #2a5a42; }
+.replay:focus-visible { outline: 3px solid #edc45a; outline-offset: 2px; }
+.replay svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.expandAll { flex: 0 0 auto; min-height: 32px; border: 1px solid #879b7d; border-radius: 4px; padding: 0 10px; background: #1e4835; color: #f8f4e6; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
+.expandAll:hover { background: #2a5a42; }
+.expandAll:focus-visible,.factNode:focus-visible,.sourceTitle:focus-visible,.sourceUrl:focus-visible,.tweetContent a:focus-visible { outline: 3px solid #edc45a; outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 13px 0 0; border-top: 1px solid #385744; padding-top: 9px; color: #c8d2c5; font-size: 9px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: block; width: 8px; height: 8px; border-radius: 50%; background: #89978b; }
+.legend [data-tone="support"] i { background: #e5b94d; }
+.legend [data-tone="contradiction"] i { background: #e45f51; }
+.viewport { overflow-x: auto; padding: 14px 4px 4px; scrollbar-color: #66826b #183c2d; }
+.canvas { min-width: 670px; max-width: 1100px; margin: 0 auto; opacity: 0; animation: graphArrive 420ms both cubic-bezier(.2,.7,.2,1); }
+.tweetNode { position: relative; display: flex; width: min(100%, 560px); min-height: 90px; align-items: flex-start; gap: 12px; margin: 0; border: 1px solid #9a874c; border-radius: 6px; padding: 13px; background: #234c38; box-shadow: 0 0 0 1px rgb(221 177 64 / 12%), 0 8px 22px rgb(0 0 0 / 14%); }
+.rootIcon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #e3b648; border-radius: 50%; background: #ddb44d; color: #402f0e; box-shadow: 0 0 0 5px rgb(221 180 77 / 13%); }
+.rootIcon span { display: block; font-size: 17px; font-weight: 800; line-height: 1; }
+.tweetContent { min-width: 0; flex: 1; }
+.rootLabel { color: #ecd78e; font-size: 8px; font-weight: 800; letter-spacing: .09em; overflow-wrap: anywhere; }
+.tweetContent p { margin: 5px 0 0; color: #f4f2e7; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.tweetContent a { display: inline-block; margin-top: 6px; color: #e7c45b; font-size: 9px; font-weight: 700; text-decoration: none; }
+.tweetContent a:hover { text-decoration: underline; }
+.overallStatus { align-self: flex-start; max-width: 125px; border: 1px solid #8c9a8e; border-radius: 3px; padding: 4px 6px; color: #e0e5d9; background: #415849; font-size: 8px; font-weight: 750; text-align: center; text-transform: capitalize; }
+.overallStatus[data-tone="support"] { border-color: #b99539; color: #f5d973; background: #52471f; }
+.overallStatus[data-tone="contradiction"] { border-color: #c2594d; color: #ffd2c9; background: #602f29; }
+.overallStatus[data-tone="mixed"] { border-color: #c07b37; color: #ffd49e; background: #594024; }
+.rootStem { width: 2px; height: 20px; margin: 0 0 0 29px; background: #957a38; }
+.branches { position: relative; display: grid; gap: 12px; margin: 0; padding: 0 0 0 50px; list-style: none; }
+.branches::before { position: absolute; top: 12px; bottom: 14px; left: 30px; width: 2px; background: #8b7135; content: ""; }
+.branch { position: relative; display: grid; grid-template-columns: minmax(220px, 300px) 28px minmax(300px, 1fr); align-items: center; gap: 0; min-width: 0; opacity: 0; animation: branchArrive 420ms both cubic-bezier(.2,.7,.2,1); animation-delay: var(--branch-delay, 0ms); }
+.branchWire { position: absolute; top: 50%; left: -20px; width: 20px; height: 2px; background: #8b7135; }
+.factNode { position: relative; z-index: 1; display: flex; min-width: 0; min-height: 84px; flex-direction: column; justify-content: center; gap: 6px; border: 1px solid #a18b4d; border-radius: 5px; padding: 10px 11px; background: #4c4426; color: #fff8e8; text-align: left; cursor: pointer; transition: background 150ms ease, border-color 150ms ease, transform 150ms ease; }
+.factNode:hover { transform: translateY(-1px); background: #5c4f28; }
+.factNode[data-tone="contradiction"] { border-color: #dc6356; background: #5a302d; }
+.factNode[data-tone="mixed"] { border-color: #d18c45; background: #594326; }
+.factNode[data-tone="neutral"] { border-color: #708175; background: #35473c; }
+.factHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.factHeader small { color: #ead47d; font-size: 8px; font-weight: 820; letter-spacing: .08em; }
+.factStatus { color: #f4d979; font-size: 8px; font-weight: 720; text-transform: capitalize; }
+.factNode[data-tone="contradiction"] .factStatus { color: #ffc0b5; }
+.factNode[data-tone="mixed"] .factStatus { color: #ffd098; }
+.factNode[data-tone="neutral"] .factStatus { color: #d3ded3; }
+.factNode strong { color: #fff9ec; font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.factMeta { color: #d0c99f; font-size: 8px; }
+.sourceStem { align-self: center; width: 100%; height: 2px; background: #8b7135; }
+.branch[data-tone="contradiction"] .sourceStem,.branch[data-tone="contradiction"] .branchWire { background: #c24f45; }
+.branch[data-tone="mixed"] .sourceStem,.branch[data-tone="mixed"] .branchWire { background: #bd7739; }
+.branch[data-tone="neutral"] .sourceStem,.branch[data-tone="neutral"] .branchWire { background: #6e7e72; }
+.referenceGroup { min-width: 0; }
+.evidenceList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.evidenceItem { position: relative; min-width: 0; opacity: 0; animation: branchArrive 380ms both cubic-bezier(.2,.7,.2,1); animation-delay: var(--node-delay, 0ms); }
+.evidenceWire { position: absolute; top: 50%; left: -28px; width: 28px; height: 1px; background: #d3ad48; }
+.evidenceItem[data-tone="contradiction"] .evidenceWire { background: #d35b50; }
+.evidenceItem[data-tone="neutral"] .evidenceWire { background: #829187; }
+.evidenceNode { min-width: 0; border: 1px solid #ad9550; border-radius: 5px; padding: 8px 9px; background: #5a4d27; color: #fff8e7; }
+.evidenceItem[data-tone="contradiction"] .evidenceNode { border-color: #ce594f; background: #5a302b; }
+.evidenceItem[data-tone="neutral"] .evidenceNode { border-color: #6e8174; background: #34483c; }
+.evidenceHeading { display: flex; min-width: 0; align-items: center; gap: 7px; }
+.favicon { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; overflow: hidden; border: 1px solid rgb(255 255 255 / 28%); border-radius: 50%; background: #ede9dc; color: #3e5a44; font-size: 9px; font-weight: 800; }
+.favicon img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sourceIdentity { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.sourceIdentity strong,.sourceIdentity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sourceIdentity strong { color: #fff8e7; font-size: 9px; }
+.sourceIdentity small { color: #e3d9b2; font-size: 8px; }
+.relation { flex: 0 0 auto; border: 1px solid #b38f37; border-radius: 3px; padding: 3px 5px; color: #f4d66f; font-size: 7px; font-weight: 800; text-transform: uppercase; }
+.relation[data-tone="contradiction"] { border-color: #cf5f54; color: #ffc1b6; }
+.relation[data-tone="neutral"] { border-color: #75877a; color: #d7dfd7; }
+.sourceTitle { display: block; margin: 6px 0 0 31px; color: #fff5d7; font-size: 9px; font-weight: 720; line-height: 1.4; overflow-wrap: anywhere; text-decoration: none; }
+.sourceTitle:hover { text-decoration: underline; }
+.excerpt { display: -webkit-box; overflow: hidden; margin: 4px 0 0 31px; color: #e3e3d4; font-size: 8px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sourceUrl { display: inline-flex; gap: 4px; margin: 5px 0 0 31px; color: #f0d16b; font-size: 8px; font-weight: 700; text-decoration: none; }
+.sourceUrl:hover { text-decoration: underline; }
+.noReferences,.noFacts { margin: 0; border: 1px dashed #748579; border-radius: 5px; padding: 14px; color: #d6dfd5; background: #273d31; font-size: 10px; line-height: 1.5; }
+.noFacts { display: flex; max-width: 560px; align-items: center; gap: 10px; margin: 0 auto; }
+.noFacts span { color: #d5b04b; font-size: 18px; }
+.noFacts p { margin: 0; }
+.graphSummary { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; border-top: 1px solid #385744; padding-top: 9px; color: #d2dbd1; font-size: 8px; }
+.graphSummary span { border: 1px solid #64776a; border-radius: 3px; padding: 4px 6px; }
+.graphSummary [data-tone="support"] { border-color: #b99539; color: #f2d66c; }
+.graphSummary [data-tone="contradiction"] { border-color: #c2594d; color: #ffc9c1; }
+@keyframes graphArrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes branchArrive { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 720px) {
+  .graphSection { padding: 12px; }
+  .header { align-items: flex-start; flex-direction: column; }
+  .headerActions { align-self: flex-end; }
+  .viewport { margin: 0 -4px; }
+  .canvas { min-width: 610px; }
+  .tweetNode { width: 520px; margin-left: 0; }
+  .rootStem { margin-left: 29px; }
+  .branches { padding-left: 50px; }
+  .branches::before { left: 30px; }
+  .branch { grid-template-columns: 220px 20px 330px; }
+  .branchWire { left: -25px; width: 25px; }
+  .evidenceWire { left: -20px; width: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas,.branch,.evidenceItem { animation: none; opacity: 1; transform: none; }
+  .replay,.expandAll,.factNode { transition: none; }
+}

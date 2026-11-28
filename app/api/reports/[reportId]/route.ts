@@ -35,10 +35,12 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       height: number | null;
       altText: string | null;
     }> = [];
+    let postText: string | null = null;
     if (report.inputType === "post" && typeof report.sourceMeta.cacheKey === "string") {
       try {
         const cached = await getFreshSourceCache(report.sourceMeta.cacheKey);
         if (cached && "post" in cached.normalizedResult) {
+          postText = cached.normalizedResult.post.text;
           media = cached.normalizedResult.post.media.map((item, mediaIndex) => ({ mediaIndex, ...item }));
         }
       } catch {
@@ -66,6 +68,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       evidenceItems: report.evidenceItems,
       events: report.events,
       media,
+      postText,
     };
     return NextResponse.json(response);
   } catch {

@@ -78,6 +78,16 @@
 .alertError,.alertNotice { margin-top: 13px; border-radius: 4px; padding: 10px 12px; font-size: 12px; overflow-wrap: anywhere; }
 .alertError { border: 1px solid #dcb7aa; background: #fff1e9; color: #823c32; }
 .alertNotice { border: 1px solid #a9c6ae; background: #e9f1e6; color: #315e44; }
+.requestProgress { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; border: 1px solid #b6c7b9; border-radius: 5px; padding: 11px 12px; background: #f0f4eb; color: #294b39; animation: enter 220ms ease both; }
+.requestProgressHead { display: flex; align-items: center; gap: 9px; }
+.requestProgressHead > span:last-child { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.requestProgressHead strong { color: #294b39; font-size: 11px; }
+.requestProgressHead small { color: #68796e; font-size: 10px; }
+.requestPulse { position: relative; display: grid; width: 27px; height: 27px; flex: 0 0 27px; place-items: center; border: 1px solid #9bb39e; border-radius: 50%; background: #e1ebdf; }
+.requestPulse::before { width: 15px; height: 15px; border: 2px solid #719178; border-top-color: #d5af4d; border-radius: 50%; content: ""; animation: spin 850ms linear infinite; }
+.requestPulse i { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #d5af4d; animation: requestPulse 1100ms ease-in-out infinite; }
+.requestTrack { height: 4px; overflow: hidden; border-radius: 4px; background: #d9e2d7; }
+.requestTrack span { display: block; width: 24%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #679274, #d5af4d); animation: requestGlide 1250ms ease-in-out infinite; }
 .emptyState { display: flex; align-items: center; gap: 13px; margin-top: 33px; border-top: 1px solid #d6dfd5; padding: 20px 0; color: #65756b; }
 .emptyMark { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #91ae98; border-radius: 50%; color: #315e48; font-size: 11px; font-weight: 760; }
 .emptyState div { display: flex; flex-direction: column; gap: 2px; }
@@ -164,6 +174,8 @@
 @keyframes enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes grow { from { width: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes requestGlide { from { transform: translateX(-125%); } to { transform: translateX(520%); } }
+@keyframes requestPulse { 0%,100% { opacity: .35; transform: scale(.75); } 50% { opacity: 1; transform: scale(1.15); } }
 
 @media (max-width: 720px) {
   .workspace { width: min(calc(100% - 28px), 620px); padding-top: 25px; }
@@ -189,6 +201,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner,.results,.reportContext,.resultItem,.timelineItem,.track span { animation: none; }
+  .spinner,.results,.reportContext,.resultItem,.timelineItem,.track span,.requestProgress,.requestPulse::before,.requestPulse i,.requestTrack span { animation: none; }
+  .requestTrack span { width: 28%; transform: translateX(125%); }
   .primaryButton,.secondaryButton { transition: none; }
 }

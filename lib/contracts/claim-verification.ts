@@ -50,16 +50,39 @@ export const claimProviderUsageSchema = z.object({
   maxCreditsPerRequest: z.number().int().positive(),
   requestsOverLimit: z.number().int().nonnegative(),
   requestAudits: z.array(z.object({
+    provider: z.string().optional(),
+    operation: z.string().optional(),
     endpoint: z.string().min(1),
     requestParams: z.record(z.unknown()),
     httpStatus: z.number().int().nullable(),
     creditsUsed: z.number().int().nonnegative().nullable(),
     cacheHit: z.boolean(),
+    tokenUsage: z.object({
+      promptTokens: z.number().int().nonnegative().nullable(),
+      completionTokens: z.number().int().nonnegative().nullable(),
+      totalTokens: z.number().int().nonnegative().nullable(),
+    }).nullable().optional(),
     rateLimitLimit: z.number().int().nonnegative().nullable(),
     rateLimitRemaining: z.number().int().nonnegative().nullable(),
     rateLimitResetAt: z.string().datetime().nullable(),
     retryAfterSeconds: z.number().int().nonnegative().nullable(),
   })),
+});
+
+export const claimOverallStatusSchema = z.enum([
+  "supported_by_available_evidence",
+  "contradicted_by_available_evidence",
+  "mixed_evidence",
+  "insufficient_sources",
+]);
+
+export const claimOverallAssessmentSchema = z.object({
+  status: claimOverallStatusSchema,
+  checkableClaimCount: z.number().int().nonnegative(),
+  supportedClaimCount: z.number().int().nonnegative(),
+  contradictedClaimCount: z.number().int().nonnegative(),
+  mixedClaimCount: z.number().int().nonnegative(),
+  insufficientClaimCount: z.number().int().nonnegative(),
 });
 
 export const claimVerificationResultSchema = z.object({
@@ -69,6 +92,7 @@ export const claimVerificationResultSchema = z.object({
   extractionVersion: z.string().min(1),
   claims: z.array(claimSchema),
   evidence: z.array(claimEvidenceSchema),
+  overallAssessment: claimOverallAssessmentSchema.optional(),
   providerUsage: claimProviderUsageSchema,
   limitations: z.array(z.string()),
 });
@@ -79,4 +103,6 @@ export type ClaimRelation = z.infer<typeof claimRelationSchema>;
 export type ClaimEvidence = z.infer<typeof claimEvidenceSchema>;
 export type Claim = z.infer<typeof claimSchema>;
 export type ClaimProviderUsage = z.infer<typeof claimProviderUsageSchema>;
+export type ClaimOverallStatus = z.infer<typeof claimOverallStatusSchema>;
+export type ClaimOverallAssessment = z.infer<typeof claimOverallAssessmentSchema>;
 export type ClaimVerificationResult = z.infer<typeof claimVerificationResultSchema>;
