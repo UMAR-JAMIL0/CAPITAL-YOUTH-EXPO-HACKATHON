@@ -107,9 +107,19 @@ export const mediaAssessmentRunSchema = z.object({
   sourceCacheKey: z.string().min(1),
 });
 
+export const uploadedMediaAssessmentRunSchema = z.object({
+  version: z.literal(1),
+  source: z.literal("direct_upload"),
+  processing: mediaProcessingMetadataSchema,
+  deepfake: deepfakeAssessmentSchema,
+  imageReuse: imageReuseAssessmentSchema,
+  providerUsage: mediaProviderUsageSchema,
+});
+
 export type MediaDescriptor = z.infer<typeof mediaDescriptorSchema>;
 export type MediaProcessingMetadata = z.infer<typeof mediaProcessingMetadataSchema>;
 export type DeepfakeAssessment = z.infer<typeof deepfakeAssessmentSchema>;
 export type ImageReuseMatch = z.infer<typeof imageReuseMatchSchema>;
 export type ImageReuseAssessment = z.infer<typeof imageReuseAssessmentSchema>;
 export type MediaAssessmentRun = z.infer<typeof mediaAssessmentRunSchema>;
+export type UploadedMediaAssessmentRun = z.infer<typeof uploadedMediaAssessmentRunSchema>;

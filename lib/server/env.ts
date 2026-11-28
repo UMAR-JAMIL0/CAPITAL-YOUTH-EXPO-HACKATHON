@@ -50,7 +50,10 @@ export function parseEnvironment(input: Record<string, unknown>): AppEnv {
 
 export function getServerEnv(): AppEnv {
   if (cachedEnv) return cachedEnv;
-  cachedEnv = parseEnvironment(embeddedRuntimeConfig);
+  const environmentOverrides = Object.fromEntries(
+    Object.entries(process.env).filter(([, value]) => typeof value === "string" && value.length > 0),
+  );
+  cachedEnv = parseEnvironment({ ...embeddedRuntimeConfig, ...environmentOverrides });
   return cachedEnv;
 }
 

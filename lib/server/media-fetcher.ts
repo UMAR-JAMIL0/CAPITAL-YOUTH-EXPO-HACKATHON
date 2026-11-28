@@ -116,6 +116,27 @@ function sniffImage(bytes: Buffer): FetchedImage["mimeType"] | null {
   return null;
 }
 
+/** Validate an in-memory upload using the same limits and signature checks as remote post media. */
+export function validateImageBytes(bytes: Buffer, declaredContentType?: string | null): FetchedImage {
+  if (bytes.length === 0) throw new Error("media_file_empty");
+  if (bytes.length > MAX_MEDIA_BYTES) throw new Error("media_file_too_large");
+  const mimeType = sniffImage(bytes);
+  if (!mimeType || (declaredContentType && declaredContentType.toLowerCase() !== mimeType)) {
+    throw new Error("media_mime_type_invalid");
+  }
+  const dimensions = readDimensions(bytes, mimeType);
+  if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) throw new Error("media_dimensions_unavailable");
+  if (dimensions.width * dimensions.height > MAX_MEDIA_PIXELS) throw new Error("media_pixel_limit_exceeded");
+  return {
+    bytes,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    mimeType,
+    byteLength: bytes.length,
+    width: dimensions.width,
+    height: dimensions.height,
+  };
+}
+
 function requestPinnedImage(address: Address, hostname: string, path: string, maxBytes: number): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -205,18 +226,5 @@ export async function fetchNormalizedImage(value: string, dependencies: Dependen
     throw new Error("media_fetch_failed");
   }
   const headerType = typeof response.headers["content-type"] === "string" ? response.headers["content-type"].split(";", 1)[0].trim().toLowerCase() : null;
-  const mimeType = sniffImage(response.bytes);
-  if (!mimeType || (headerType && headerType !== mimeType)) throw new Error("media_mime_type_invalid");
-  const dimensions = readDimensions(response.bytes, mimeType);
-  if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) throw new Error("media_dimensions_unavailable");
-  if (dimensions.width * dimensions.height > MAX_MEDIA_PIXELS) throw new Error("media_pixel_limit_exceeded");
-
-  return {
-    bytes: response.bytes,
-    sha256: createHash("sha256").update(response.bytes).digest("hex"),
-    mimeType,
-    byteLength: response.bytes.length,
-    width: dimensions.width,
-    height: dimensions.height,
-  };
+  return validateImageBytes(response.bytes, headerType);
 }

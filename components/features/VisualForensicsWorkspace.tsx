@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import FeatureWorkspace from "./FeatureWorkspace.tsx";
+import UploadedImageCheck from "./UploadedImageCheck.tsx";
 import { findFeature } from "../../lib/features/catalog.ts";
 import styles from "./VisualForensicsWorkspace.module.css";
 
@@ -25,6 +26,7 @@ export default function VisualForensicsWorkspace() {
           <button type="button" role="tab" aria-selected={selected === "image-reuse"} className={selected === "image-reuse" ? styles.active : ""} onClick={() => setSelected("image-reuse")}>Image reuse</button>
         </div>
       </div>
+      <UploadedImageCheck />
       <FeatureWorkspace key={selected} feature={feature} />
     </div>
   );

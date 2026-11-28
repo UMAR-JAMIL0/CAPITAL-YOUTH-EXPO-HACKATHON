@@ -1,0 +1,40 @@
+.panel { margin-top: 24px; border: 1px solid #cbd8ce; border-top: 3px solid #173d30; border-radius: 5px; padding: 18px; background: #fbfaf5; color: #20372d; }
+.panelHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.eyebrow { margin: 0 0 5px; color: #54846c; font-size: 9px; font-weight: 780; letter-spacing: .12em; }
+.panelHeader h2 { margin: 0; color: #173d30; font-size: 19px; }
+.badge { flex: 0 0 auto; border: 1px solid #cbd8ce; border-radius: 20px; padding: 5px 9px; color: #53695a; font-size: 10px; }
+.intro { margin: 8px 0 14px; color: #617066; font-size: 12px; }
+.form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px; }
+.filePicker { position: relative; display: flex; min-width: 0; height: 42px; align-items: center; justify-content: space-between; gap: 12px; border: 1px dashed #8eaa95; border-radius: 4px; padding: 0 11px; color: #315b47; background: #f5f8f1; cursor: pointer; }
+.filePicker:hover { border-color: #527e61; background: #edf3e9; }
+.filePicker span { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.filePicker small { flex: 0 0 auto; color: #738178; font-size: 10px; }
+.filePicker input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.filePicker:focus-within { outline: 3px solid #d7b765; outline-offset: 2px; }
+.preview { grid-column: 1 / -1; max-width: min(100%, 460px); max-height: 300px; justify-self: start; border: 1px solid #d4ded3; border-radius: 4px; object-fit: contain; background: #f2f0e8; }
+.disclosure { grid-column: 1 / -1; margin: 0; color: #69776e; font-size: 10px; line-height: 1.6; }
+.submit { min-height: 42px; grid-column: 1 / -1; justify-self: start; border: 1px solid #173d30; border-radius: 4px; padding: 0 17px; color: #fffdf5; background: #173d30; font-size: 11px; font-weight: 720; cursor: pointer; }
+.submit:hover:not(:disabled) { background: #102f25; }
+.submit:focus-visible { outline: 3px solid #d7b765; outline-offset: 2px; }
+.submit:disabled { opacity: .5; cursor: not-allowed; }
+.error { margin: 12px 0 0; border: 1px solid #dcb7aa; border-radius: 4px; padding: 9px 11px; color: #823c32; background: #fff1e9; font-size: 11px; }
+.results { margin-top: 16px; border-top: 1px solid #d5dfd4; padding-top: 13px; }
+.usage { margin-bottom: 12px; color: #6b796f; font-size: 10px; }
+.resultGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.resultCard { min-width: 0; border: 1px solid #d1d9cb; border-radius: 5px; padding: 13px; background: white; }
+.resultCard h3 { margin: 0 0 11px; color: #1d372b; font-size: 14px; }
+.scoreRow { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid #e5e9df; padding: 8px 0; color: #596b60; font-size: 11px; }
+.scoreRow strong { color: #254a37; font-size: 14px; }
+.status { margin: 10px 0 4px; color: #315b47; font-size: 10px; font-weight: 720; text-transform: capitalize; }
+.caveat { margin: 7px 0 0; color: #6a786e; font-size: 10px; line-height: 1.55; }
+.providerNote { margin: 7px 0 0; color: #80552d; font-size: 10px; line-height: 1.5; }
+.earliest { margin: 9px 0; border-left: 2px solid #b89d58; padding: 7px 9px; color: #5e644e; background: #f7f3e4; font-size: 10px; line-height: 1.55; }
+.matches { display: flex; max-height: 330px; flex-direction: column; gap: 7px; overflow: auto; margin: 10px 0 0; padding: 0; list-style: none; }
+.matches li { display: flex; min-width: 0; gap: 9px; border-top: 1px solid #edf0e8; padding-top: 7px; }
+.matches img { width: 50px; height: 44px; flex: 0 0 50px; border-radius: 3px; object-fit: cover; background: #eef0e9; }
+.matches li div { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.matches a { overflow: hidden; color: #254e39; font-size: 10px; font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.matches a:hover { text-decoration: underline; }
+.matches span,.matches small { color: #748178; font-size: 9px; }
+.noMatches { margin: 10px 0 0; color: #647267; font-size: 10px; }
+@media (max-width: 720px) { .panel { margin-top: 18px; padding: 13px; } .panelHeader { flex-direction: column; gap: 7px; } .resultGrid { grid-template-columns: 1fr; } .submit { width: 100%; } }

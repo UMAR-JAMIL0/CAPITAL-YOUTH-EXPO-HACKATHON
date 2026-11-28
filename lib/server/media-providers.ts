@@ -6,7 +6,9 @@ import type { FetchedImage } from "./media-fetcher.ts";
 
 const SIGHTENGINE_ENDPOINT = "https://api.sightengine.com/1.0/check.json";
 const SERPAPI_ENDPOINT = "https://serpapi.com/search.json";
+const SERPAPI_IMAGE_ENDPOINT = "https://serpapi.com/image";
 const MAX_PROVIDER_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_SERPAPI_UPLOAD_BYTES = 500 * 1024;
 
 export class MediaProviderError extends Error {
   readonly code: string;
@@ -269,6 +271,163 @@ function searchMetadata(payload: unknown): { id: string | null } {
   return { id: typeof metadata.id === "string" ? metadata.id.slice(0, 256) : null };
 }
 
+function parseGoogleLensResponse(input: {
+  mediaIndex: number;
+  mediaKey: string | null;
+}, payload: unknown, now: () => Date, httpStatus = 200): ProviderResult<ImageReuseAssessment> {
+  const search = searchMetadata(payload);
+  if (typeof object(payload).error === "string") {
+    const result = unavailableLens(input.mediaIndex, input.mediaKey, "serpapi_provider_error", now, null);
+    result.result.searchId = search.id;
+    return { ...result, requestId: search.id };
+  }
+
+  const exactMatches = Array.isArray(object(payload).exact_matches) ? object(payload).exact_matches as unknown[] : [];
+  const visualMatches = Array.isArray(object(payload).visual_matches) ? object(payload).visual_matches as unknown[] : [];
+  const entries = [
+    ...exactMatches.map((item, index) => makeLensMatch(item, "provider_exact_match", index + 1)),
+    ...visualMatches.map((item, index) => {
+      const isExact = object(item).exact_match === true;
+      return makeLensMatch(item, isExact ? "provider_exact_match" : "visual_match", index + 1);
+    }),
+  ].filter((item): item is ImageReuseMatch => item !== null);
+  const deduped = new Map<string, ImageReuseMatch>();
+  for (const match of entries) {
+    const key = `${match.pageUrl}\n${match.imageUrl ?? ""}`;
+    const previous = deduped.get(key);
+    if (!previous || (previous.matchKind !== "provider_exact_match" && match.matchKind === "provider_exact_match")) deduped.set(key, match);
+  }
+  const matches = [...deduped.values()].slice(0, 30);
+  const result: ImageReuseAssessment = {
+    version: 1,
+    status: matches.length ? "matches_found" : "no_matches_found",
+    mediaIndex: input.mediaIndex,
+    mediaKey: input.mediaKey,
+    matches,
+    searchId: search.id,
+    provider: "serpapi_google_lens",
+    searches: 1,
+    cacheHit: false,
+    fetchedAt: now().toISOString(),
+    coverageNote: matches.length
+      ? "Matches are results indexed by Google Lens; a match does not establish original authorship or creation date."
+      : "No matches were returned in this provider's indexed coverage; this does not establish that the image was never published.",
+    limitations: [
+      "provider_index_coverage_is_incomplete",
+      ...(matches.some((match) => match.dateQuality === "provider_index") ? ["provider_index_dates_are_not_proof_of_original_creation"] : []),
+    ],
+  };
+  return { result, httpStatus, requestId: search.id, usageUnits: 1, errorCode: null };
+}
+
+function unavailableLens(
+  mediaIndex: number,
+  mediaKey: string | null,
+  code: string,
+  now: () => Date,
+  httpStatus: number | null = null,
+): ProviderResult<ImageReuseAssessment> {
+  return {
+    result: {
+      version: 1,
+      status: "unavailable",
+      mediaIndex,
+      mediaKey,
+      matches: [],
+      searchId: null,
+      provider: null,
+      searches: 0,
+      cacheHit: false,
+      fetchedAt: now().toISOString(),
+      coverageNote: "No reverse-image result is available for this image.",
+      limitations: [code],
+    },
+    httpStatus,
+    requestId: null,
+    usageUnits: 0,
+    errorCode: code,
+  };
+}
+
+export type UploadedLensProviderResult = ProviderResult<ImageReuseAssessment> & {
+  imageUploads: number;
+  lensRequests: number;
+};
+
+/** Uploads in-memory bytes to SerpApi's short-lived Image API, then searches by image_id. */
+export async function searchUploadedImageWithGoogleLens(input: {
+  image: FetchedImage;
+  mediaIndex: number;
+  mediaKey: string | null;
+  apiKey: string;
+}, options: ProviderOptions = {}): Promise<UploadedLensProviderResult> {
+  const now = options.now ?? (() => new Date());
+  const unavailable = (code: string, status: number | null = null, imageUploads = 0, lensRequests = 0, searches: number | null = 0): UploadedLensProviderResult => {
+    const base = unavailableLens(input.mediaIndex, input.mediaKey, code, now, status);
+    return {
+      ...base,
+      result: { ...base.result, searches },
+      usageUnits: searches,
+      imageUploads,
+      lensRequests,
+    };
+  };
+  if (!input.apiKey.trim()) return unavailable("serpapi_key_missing");
+  if (input.image.byteLength > MAX_SERPAPI_UPLOAD_BYTES) return unavailable("serpapi_upload_too_large");
+
+  const uploadForm = new FormData();
+  uploadForm.set("api_key", input.apiKey);
+  uploadForm.set("image", new Blob([new Uint8Array(input.image.bytes)], { type: input.image.mimeType }), `image.${input.image.mimeType.split("/")[1]}`);
+  let uploadResponse: Response;
+  try {
+    uploadResponse = await (options.fetchImpl ?? fetch)(SERPAPI_IMAGE_ENDPOINT, {
+      method: "POST",
+      body: uploadForm,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    return unavailable("serpapi_upload_network_error", null, 1, 0);
+  }
+  let uploadPayload: unknown;
+  try { uploadPayload = await readJson(uploadResponse); }
+  catch {
+    return unavailable("serpapi_upload_response_invalid", uploadResponse.status, 1, 0);
+  }
+  const imageIdValue = object(uploadPayload).image_id;
+  if (!uploadResponse.ok || typeof imageIdValue !== "string" || !/^[A-Za-z0-9_-]{8,256}$/.test(imageIdValue)) {
+    return unavailable(!uploadResponse.ok ? `serpapi_upload_http_${uploadResponse.status}` : "serpapi_upload_failed", uploadResponse.status, 1, 0);
+  }
+
+  const requestUrl = new URL(SERPAPI_ENDPOINT);
+  requestUrl.searchParams.set("engine", "google_lens");
+  requestUrl.searchParams.set("image_id", imageIdValue);
+  requestUrl.searchParams.set("type", "all");
+  requestUrl.searchParams.set("api_key", input.apiKey);
+  let searchResponse: Response;
+  try {
+    searchResponse = await (options.fetchImpl ?? fetch)(requestUrl, { method: "GET", signal: AbortSignal.timeout(30_000) });
+  } catch {
+    return unavailable("serpapi_network_error", null, 1, 1, null);
+  }
+  let searchPayload: unknown;
+  try { searchPayload = await readJson(searchResponse); }
+  catch {
+    return unavailable("serpapi_response_invalid", searchResponse.status, 1, 1, null);
+  }
+  if (!searchResponse.ok) return unavailable(`serpapi_http_${searchResponse.status}`, searchResponse.status, 1, 1, null);
+  const parsed = parseGoogleLensResponse(input, searchPayload, now, searchResponse.status);
+  if (parsed.errorCode) {
+    return {
+      ...parsed,
+      result: { ...parsed.result, searches: null },
+      usageUnits: null,
+      imageUploads: 1,
+      lensRequests: 1,
+    };
+  }
+  return { ...parsed, imageUploads: 1, lensRequests: 1 };
+}
+
 export async function searchGoogleLens(input: {
   mediaUrl: string;
   mediaIndex: number;
@@ -331,40 +490,5 @@ export async function searchGoogleLens(input: {
     };
   }
 
-  const exactMatches = Array.isArray(object(payload).exact_matches) ? object(payload).exact_matches as unknown[] : [];
-  const visualMatches = Array.isArray(object(payload).visual_matches) ? object(payload).visual_matches as unknown[] : [];
-  const entries = [
-    ...exactMatches.map((item, index) => makeLensMatch(item, "provider_exact_match", index + 1)),
-    ...visualMatches.map((item, index) => {
-      const isExact = object(item).exact_match === true;
-      return makeLensMatch(item, isExact ? "provider_exact_match" : "visual_match", index + 1);
-    }),
-  ].filter((item): item is ImageReuseMatch => item !== null);
-  const deduped = new Map<string, ImageReuseMatch>();
-  for (const match of entries) {
-    const key = `${match.pageUrl}\n${match.imageUrl ?? ""}`;
-    const previous = deduped.get(key);
-    if (!previous || (previous.matchKind !== "provider_exact_match" && match.matchKind === "provider_exact_match")) deduped.set(key, match);
-  }
-  const matches = [...deduped.values()].slice(0, 30);
-  const result: ImageReuseAssessment = {
-    version: 1,
-    status: matches.length ? "matches_found" : "no_matches_found",
-    mediaIndex: input.mediaIndex,
-    mediaKey: input.mediaKey,
-    matches,
-    searchId: search.id,
-    provider: "serpapi_google_lens",
-      searches: 1,
-    cacheHit: false,
-    fetchedAt: now().toISOString(),
-    coverageNote: matches.length
-      ? "Matches are results indexed by Google Lens; a match does not establish original authorship or creation date."
-      : "No matches were returned in this provider's indexed coverage; this does not establish that the image was never published.",
-    limitations: [
-      "provider_index_coverage_is_incomplete",
-      ...(matches.some((match) => match.dateQuality === "provider_index") ? ["provider_index_dates_are_not_proof_of_original_creation"] : []),
-    ],
-  };
-  return { result, httpStatus: response.status, requestId: search.id, usageUnits: 1, errorCode: null };
+  return parseGoogleLensResponse(input, payload, now, response.status);
 }
