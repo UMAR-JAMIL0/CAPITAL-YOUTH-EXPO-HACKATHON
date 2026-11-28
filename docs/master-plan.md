@@ -173,7 +173,9 @@ Separate synthetic/manipulation assessment from image reuse/provenance. Verify i
 
 Detailed plan: docs/phases/phase-8-media-assessment.md
 
-Estimated effort: 10–16 focused hours after provider feasibility checks.
+ScrapeBadger Bing Images is verified for keyword image candidates at 5 credits/request; it is not reverse-image search. Deepfake and visual reverse-search providers remain unverified.
+
+Estimated effort: 12–18 focused hours after provider feasibility checks.
 
 ### Phase 9 — Animated investigation UI and report history
 
@@ -191,7 +193,7 @@ Detailed plan: docs/phases/phase-10-integration-deployment.md
 
 Estimated effort: 6–10 focused hours, excluding account approvals and hosting setup delays.
 
-Remaining estimate for Phases 6–10: approximately 40–61 focused hours, plus provider approval, deployment, and contingency time. The original 36-hour estimate covered the earlier prototype scope and is no longer a valid estimate for the expanded feature set.
+Remaining estimate for the full planned Phases 6–10: approximately 42–63 focused hours, plus provider approval, deployment, and contingency time. Phase 7 has a bounded prototype implementation; this estimate includes completing its unverified automated evidence-reasoning scope. The original 36-hour estimate covered the earlier prototype scope and is no longer a valid estimate for the expanded feature set.
 
 ## Architecture baseline
 
