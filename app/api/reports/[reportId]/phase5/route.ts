@@ -5,7 +5,7 @@ import { readSessionIdFromCookieHeader } from "../../../../../lib/server/session
 
 export const dynamic = "force-dynamic";
 const uuidSchema = z.string().uuid();
-type RouteContext = { params: Promise<{ reportId: string }> | { reportId: string } };
+type RouteContext = { params: Promise<{ reportId: string }> };
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   const sessionId = readSessionIdFromCookieHeader(request.headers.get("cookie"));

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const uuidSchema = z.string().uuid();
 const bodySchema = z.object({ evidenceRelations: z.array(z.object({ evidenceId: z.string().min(1), relation: z.enum(["supports", "contradicts", "context", "not_relevant"]) })).max(100) }).strict();
 
-export async function POST(request: Request, context: { params: Promise<{ reportId: string; claimId: string }> | { reportId: string; claimId: string } }): Promise<Response> {
+export async function POST(request: Request, context: { params: Promise<{ reportId: string; claimId: string }> }): Promise<Response> {
   const sessionId = readSessionIdFromCookieHeader(request.headers.get("cookie"));
   const params = await context.params;
   if (!sessionId || !uuidSchema.safeParse(params.reportId).success) return NextResponse.json({ error: "report_not_found" }, { status: 404 });

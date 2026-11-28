@@ -14,7 +14,7 @@ const bodySchema = z.object({
   safeSearch: z.enum(["off", "moderate", "strict"]).optional(),
 }).strict();
 
-export async function POST(request: Request, context: { params: Promise<{ reportId: string; claimId: string }> | { reportId: string; claimId: string } }): Promise<Response> {
+export async function POST(request: Request, context: { params: Promise<{ reportId: string; claimId: string }> }): Promise<Response> {
   const sessionId = readSessionIdFromCookieHeader(request.headers.get("cookie"));
   const params = await context.params;
   if (!sessionId || !uuidSchema.safeParse(params.reportId).success) return NextResponse.json({ error: "report_not_found" }, { status: 404 });

@@ -6,7 +6,7 @@ import { readSessionIdFromCookieHeader } from "../../../../../../lib/server/sess
 export const dynamic = "force-dynamic";
 const uuidSchema = z.string().uuid();
 
-export async function POST(request: Request, context: { params: Promise<{ reportId: string }> | { reportId: string } }): Promise<Response> {
+export async function POST(request: Request, context: { params: Promise<{ reportId: string }> }): Promise<Response> {
   const sessionId = readSessionIdFromCookieHeader(request.headers.get("cookie"));
   const { reportId } = await context.params;
   if (!sessionId || !uuidSchema.safeParse(reportId).success) return NextResponse.json({ error: "report_not_found" }, { status: 404 });

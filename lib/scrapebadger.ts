@@ -24,8 +24,9 @@ export class ScrapeBadgerError extends Error {
   readonly endpoint: string;
   readonly body: unknown;
   readonly rateLimit: ScrapeBadgerRateLimit;
+  readonly creditsUsed: number | null;
 
-  constructor(args: { status: number; endpoint: string; body: unknown; rateLimit: ScrapeBadgerRateLimit }) {
+  constructor(args: { status: number; endpoint: string; body: unknown; rateLimit: ScrapeBadgerRateLimit; creditsUsed?: number | null }) {
     const detail =
       typeof args.body === "object" &&
       args.body !== null &&
@@ -39,6 +40,7 @@ export class ScrapeBadgerError extends Error {
     this.endpoint = args.endpoint;
     this.body = args.body;
     this.rateLimit = args.rateLimit;
+    this.creditsUsed = args.creditsUsed ?? null;
   }
 }
 
@@ -278,7 +280,7 @@ export class ScrapeBadgerClient {
       try { body = JSON.parse(text); } catch { body = { raw: text }; }
     }
     if (!response.ok) {
-      throw new ScrapeBadgerError({ status: response.status, endpoint: path, body, rateLimit });
+      throw new ScrapeBadgerError({ status: response.status, endpoint: path, body, rateLimit, creditsUsed });
     }
     return { data: body as T, status: response.status, creditsUsed, rateLimit };
   }

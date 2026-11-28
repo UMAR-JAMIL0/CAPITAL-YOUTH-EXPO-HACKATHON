@@ -1,6 +1,6 @@
 # Phase 6 — Narrative Evolution Tracking
 
-Status: Planned
+Status: Implemented — prototype v1 (28 November 2026)
 Estimated effort: 6–9 focused hours, excluding long-running provider research or monitoring subscriptions
 Depends on: Phase 3 normalized ingestion, Phase 5 narrative sample and immutable snapshots
 Primary output: a timestamped account of how a narrative's wording, sources, themes, and framing changed across observed snapshots
@@ -90,14 +90,16 @@ Persist under the existing `narrative_evolution` feature. Save immutable source 
 
 ## 6. API and user workflow
 
-- `POST /api/reports/:reportId/narrative-evolution` accepts a validated action: `cached_analysis` or an explicit `refresh` with query variants, query type, cursor, and optional location scope.
+- `POST /api/reports/:reportId/narrative-evolution` accepts `cached_analysis` or an explicit `refresh` with query variants, query type, cursor, and count.
 - Session ownership is mandatory.
 - A cache-only run must never initiate paid provider requests.
-- A refresh response first reports the selected endpoints/parameters and available credit/rate-limit information where the account endpoint is configured, then records actual response headers after execution.
+- A refresh makes at most one `advanced_search` call per submitted query, sequentially. It does not retry or paginate automatically.
+- Query count defaults to 20 and must be between 1 and 98. There is no application-side query-count limit. The count ceiling is a request-size guard, not a guarantee of provider billing; actual credits are recorded from `X-Credits-Used`.
+- Actual credits and rate-limit headers are recorded for successful and failed HTTP responses when returned by ScrapeBadger. If a response reports more than 99 credits, the run records an anomaly, stops further paid calls, and returns partial coverage. A successful response is retained for provenance.
 - The route returns the timeline, topic clusters, sample coverage, source provenance, credits, and limitations.
 - The later Phase 9 UI renders a horizontal timeline with expandable milestone evidence and a comparison view for changed topics/domains.
 
-Do not add an application-side universal ScrapeBadger request or item cap. Preserve caller parameters, respect provider responses, and do not auto-paginate or retry paid calls.
+Preserve caller query, type, cursor, and count values. The implementation defaults omitted query types to `Latest` and omitted counts to 20, validates the per-request count ceiling, and does not auto-paginate or retry paid calls.
 
 ## 7. Test plan
 
@@ -123,3 +125,15 @@ Automated tests use deterministic fixtures and mocked providers only.
 Complete when comparable snapshots produce a reproducible timeline; every milestone cites source tweet IDs; incomplete coverage is visible; no narrative first-seen claim exceeds the observed period; query and credit provenance are stored; and tests make zero paid requests.
 
 Estimate: 6–9 focused hours for cached analysis, persistence, route, and tests. Add 2–4 hours if the user-facing refresh/query builder or additional provider normalization is included in this phase.
+
+## 9. Implementation status
+
+Implemented in prototype v1:
+
+- `lib/analysis/narrative-evolution/` contains deterministic topic clustering, observed-time milestones, snapshot comparisons, and result validation.
+- `lib/repositories/narrative-evolution-snapshots.ts` and `supabase/migrations/0006_narrative_evolution.sql` persist normalized immutable search snapshots with query, cursor/count, source-cache provenance, actual credits, HTTP status, rate-limit metadata, and expiry.
+- `POST /api/reports/:reportId/narrative-evolution` is session-scoped. Cached analysis reads the Phase 3 source cache and saved Phase 6 snapshots without creating a provider client. Refresh reuses fresh matching snapshots and makes one provider request per uncached query.
+- `lib/scrapebadger.ts` preserves `X-Credits-Used` on non-2xx errors so those requests can be audited too. Audit writes are best-effort; the returned run also includes per-query usage and limitations.
+- Provider calls are tested with mocks only. The implementation does not make a live ScrapeBadger request in automated tests.
+
+Verification on 28 November 2026: TypeScript passed and the full Vitest suite passed (19 files, 62 tests). The Phase 6 route, orchestration, and analysis tests cover cache-only behavior, session ownership, count validation, parameter preservation, partial provider failures, fresh-cache credit accounting, and over-ceiling credit reporting. The migration still needs to be applied to the target Supabase database before the persisted route can run there.
