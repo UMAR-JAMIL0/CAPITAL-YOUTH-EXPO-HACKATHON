@@ -793,6 +793,234 @@
   font-size: 10px;
 }
 
+.mediaSection {
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid #d5dfd9;
+}
+
+.mediaDisclosure {
+  max-width: 780px;
+  margin: 12px 0 0;
+  color: #66776e;
+  font-size: 11px;
+}
+
+.mediaList {
+  margin-top: 15px;
+  border-top: 1px solid #d9e2dd;
+}
+
+.mediaItem {
+  display: grid;
+  grid-template-columns: minmax(130px, 190px) minmax(0, 1fr);
+  gap: 20px;
+  padding: 18px 0;
+  border-bottom: 1px solid #d9e2dd;
+}
+
+.mediaPreview {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #d9e2dd;
+  border-radius: 5px;
+  background: #e9eeea;
+  color: #65756e;
+  font-size: 11px;
+  text-align: center;
+}
+
+.mediaPreview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mediaMain {
+  min-width: 0;
+}
+
+.mediaHeading,
+.mediaResultHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mediaHeading h3,
+.mediaResultHeading h4 {
+  margin: 3px 0 0;
+  color: #22382e;
+  font-size: 14px;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}
+
+.mediaDimensions {
+  flex: 0 0 auto;
+  color: #738179;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mediaActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mediaRefreshButton {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #a54e34;
+  border-radius: 5px;
+  background: #a54e34;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 680;
+  cursor: pointer;
+}
+
+.mediaRefreshButton:hover:not(:disabled) {
+  background: #883e29;
+}
+
+.mediaRefreshButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mediaUnsupported {
+  margin: 12px 0 0;
+  color: #755e46;
+  font-size: 11px;
+}
+
+.mediaResults {
+  margin-top: 17px;
+  border-top: 1px solid #dce4df;
+}
+
+.mediaResultGroup {
+  padding: 13px 0;
+  border-bottom: 1px solid #e0e7e2;
+}
+
+.mediaResultHeading h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.mediaResultHeading > span {
+  flex: 0 0 auto;
+  color: #5e6f67;
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.modelScores {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.modelScores > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-left: 2px solid #397a68;
+  background: #f5f8f6;
+}
+
+.modelScores span {
+  color: #6c7b74;
+  font-size: 9px;
+}
+
+.modelScores strong {
+  color: #243b31;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mediaCaveat {
+  margin: 8px 0 0;
+  color: #687970;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.mediaMatchList {
+  display: grid;
+  gap: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #e3e9e5;
+}
+
+.mediaMatchList li {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid #e3e9e5;
+}
+
+.mediaMatchList li > img {
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #e9eeea;
+}
+
+.mediaMatchList li > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mediaMatchList span,
+.mediaMatchList small {
+  color: #718078;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.mediaMatchList a {
+  color: #205d72;
+  font-size: 11px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.mediaLimitations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.mediaLimitations span {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #fff4e6;
+  color: #83521f;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 700px) {
   .topBar {
     padding: 0 18px;
@@ -856,6 +1084,19 @@
 
   .searchButton {
     width: 100%;
+  }
+
+  .mediaItem {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .mediaPreview {
+    width: min(100%, 360px);
+  }
+
+  .modelScores {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .evidenceItem {

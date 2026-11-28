@@ -17,8 +17,8 @@
 | Rate-limit reporting | Verified | X-RateLimit-* headers captured | Phase 1 results |
 | Claim extraction | Pending | Makerend verification required | Phase 1 pending task |
 | Web evidence retrieval | Pending | Makerend verification required | Phase 1 pending task |
-| Image deepfake assessment | Sightengine documentation verified | Requires both credentials; operation usage and current account quota must be verified; no live call made | Sightengine deepfake and AI-generated Image docs |
-| Public-web image reuse | SerpApi Google Lens documentation verified | Free plan/search quota documented; no live call made | SerpApi Google Lens docs |
+| Image deepfake assessment | Sightengine adapter implemented from verified docs | Both credentials are present locally; actual `request.operations` is stored; no live call made | `lib/server/media-providers.ts`; Sightengine deepfake and AI-generated Image docs |
+| Public-web image reuse | SerpApi Google Lens adapter implemented from verified docs | `SERPAPI_API_KEY` is not configured locally; adapter fails closed; no live call made | `lib/server/media-providers.ts`; SerpApi Google Lens docs |
 
 ## Provider handling rules
 
@@ -33,3 +33,4 @@
 - Bing Images results are keyword candidates, not visual matches; do not present them as reverse-image search.
 - Phase 8 plan uses SerpApi Google Lens for visual image reuse discovery and Sightengine `deepfake` plus `genai` models for image assessment; integrations require credential and account-plan validation.
 - Phase 8 records SerpApi search usage and Sightengine `request.operations` independently. These values are not ScrapeBadger credits.
+- Phase 8 implementation uses a restricted media downloader, per-provider 24-hour result cache, session-scoped per-photo route, and mock-only tests. It computes exact SHA-256 duplicates only; it does not claim near-duplicate matches.

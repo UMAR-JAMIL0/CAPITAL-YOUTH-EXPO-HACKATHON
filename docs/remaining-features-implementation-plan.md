@@ -1,25 +1,25 @@
 # Remaining Features — Integrated Implementation Plan
 
-Status: Planning baseline after Phase 7 prototype
+Status: Roadmap refreshed after Phase 8 prototype implementation
 Owner: Solo developer
 Last reviewed: 28 November 2026
-Estimated remaining effort: 34–51 focused hours, plus 2–4 hours if Phase 6 query-builder/refresh UX is included
+Estimated remaining effort: 16–24 focused hours, excluding provider account setup, policy review, and hosting delays
 
-This plan joins the remaining Phase 6–10 work into an executable order. It reflects the current repository: Phase 7 has a server-side claim extraction/search/review prototype, but its user workflow still needs the investigation UI; Phase 8 now targets SerpApi Google Lens and Sightengine; Phase 6, Phase 9, and Phase 10 are not implemented.
+This plan joins the remaining Phase 6–10 work into an executable order. Phases 6–8 now have prototype implementations and tests. Phase 8's Sightengine integration has local server credentials configured, while SerpApi remains unavailable until a rotated `SERPAPI_API_KEY` is configured. Phase 9 still needs profile/history workflows and broader responsive/accessibility validation; Phase 10 remains unimplemented.
 
 ## 1. Current State
 
 | Work area | Current state | Remaining work |
 |---|---|---|
-| Phase 6 — Narrative evolution | Detailed plan exists; no analyzer, API, or UI implementation | Snapshot-based timeline, topic clusters, route, cache coverage, tests |
-| Phase 7 — Claim verification | Contracts, deterministic extraction, ScrapeBadger Bing source discovery, manual relation review, persistence, routes, migration, and tests exist | Integrate into report UI; verify migration in the target Supabase project; keep generated/automated claim entailment out until a provider contract is verified |
-| Phase 8 — Deepfake and image reuse | Provider-specific plan exists; no implementation | Sightengine `deepfake,genai`, SerpApi Google Lens, secure media fetch, caching, audit, tests; obtain missing Sightengine `api_user` |
-| Phase 9 — Investigation UI and history | Home page remains a placeholder; report APIs exist | Real post/profile workflows, feature panels, accessible graph/timeline, claim review, media results, history |
+| Phase 6 — Narrative evolution | Analyzer, immutable snapshots, session-scoped cache/refresh route, timeline UI, and tests implemented | Apply migration `0006_narrative_evolution.sql`; validate live provider quota before use |
+| Phase 7 — Claim verification | Claim extraction, Bing source search, human evidence review, persistence, routes, UI, and tests implemented | Apply migration `0005_claim_verification.sql`; keep automated entailment out until a provider contract is verified |
+| Phase 8 — Deepfake and image reuse | Sightengine and SerpApi adapters, safe media fetch, per-provider cache, session-scoped route, media UI, and tests implemented | Apply migration `0007_media_assessment.sql`; configure rotated SerpApi key and verify account quotas; near-duplicate analysis remains deferred |
+| Phase 9 — Investigation UI and history | Post workspace has claim, narrative, and media panels | Add profile workflow, report history, coordination graph panels, and broader mobile/accessibility validation |
 | Phase 10 — Deployment and demo validation | Plan only | Hosting/Supabase setup, migrations, secrets, policy/retention review, staged demo and rollback rehearsal |
 
 ## 2. Implementation Order
 
-Build the report shell and shared client contracts before feature-specific views. Complete Phase 6's provider-independent analyzer first, wire Phase 7 into the report client next, then implement Phase 8 services and adapters. Finish by integrating the feature views in Phase 9 and validating the deployed workflow in Phase 10.
+Phases 6–8 are implemented in this repository. Continue by completing Phase 9's profile/history and coordination views, then validate migrations, provider configuration, and deployment in Phase 10.
 
 ```text
 Phase 6 analysis + snapshots ─┐
@@ -27,7 +27,7 @@ Phase 7 claim API ────────────┼─> Phase 9 report wor
 Phase 8 media services ──────┘
 ```
 
-Phase 9 can build its shell and reusable panels while Phases 6 and 8 are underway, but feature panels should bind to the finalized Zod contracts. Do not block the report shell on an unverified model provider: unavailable feature states are valid results.
+The current report workspace binds the implemented Phase 6–8 contracts. Do not block remaining report views on an unconfigured provider: unavailable feature states are valid results.
 
 ## 3. Cross-Phase Rules
 
@@ -114,11 +114,15 @@ Detailed provider plan: [phase-8-media-assessment.md](phases/phase-8-media-asses
 
 Estimated effort: 12–18 hours after account/credential checks.
 
-### Prerequisites
+### Current implementation status
 
-- Rotate the credentials that were pasted into chat.
-- Configure `SERPAPI_API_KEY` server-side.
-- Obtain and configure both `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET`; the API user ID is still missing.
+Contracts, secure `pbs.twimg.com` downloader, Sightengine multipart adapter, SerpApi Google Lens adapter, one-photo route, independent provider cache/audit, UI panel, and mocked tests are implemented. The downloader enforces a 12 MiB input cap and public-address/redirect checks. Exact SHA-256 equality is supported for previously assessed images in the same report; perceptual near-duplicate matching is deferred. No live paid provider call has been made.
+
+### Remaining prerequisites
+
+- Rotate credentials previously pasted into chat before live use.
+- Configure a rotated `SERPAPI_API_KEY` server-side; it is not present in the local environment.
+- `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET` are configured locally; confirm the account plan and remaining operations before live use.
 - Confirm the user's current SerpApi search plan and Sightengine remaining operations in each dashboard; documented free quotas are not assumed to equal account quota remaining.
 - Confirm permitted retention and processing of X public media with both providers.
 
@@ -195,7 +199,7 @@ Estimated effort: 6–10 hours, excluding account approvals, legal review, hosti
 
 1. Select hosting provider, deployment region, Supabase project, access model, and retention schedule. Do not infer these choices.
 2. Verify a clean install, TypeScript, full Vitest suite, production build, dependency audit, and secret scan.
-3. Apply migrations from `0001` through `0005` in a disposable database, then staging. Verify RLS, session scoping, claim-run persistence, Phase 5 snapshots, and evidence visibility.
+3. Apply migrations from `0001` through `0007` in a disposable database, then staging. Verify RLS, session scoping, claim-run persistence, Phase 5/6/8 snapshots, and evidence visibility.
 4. Configure separate staging/production secrets for ScrapeBadger, SerpApi, and Sightengine. Keep service-role and provider credentials server-only; rotate any values exposed in chat.
 5. Test one fixture-backed run per feature and only user-authorized live tests. Confirm no tests call paid providers.
 6. Validate ScrapeBadger request usage below 100 credits per request, actual provider headers, SerpApi search quotas, and Sightengine operation counts.

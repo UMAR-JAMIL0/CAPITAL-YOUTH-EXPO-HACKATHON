@@ -1,6 +1,6 @@
 # Phase 8 — Deepfake Assessment and Image Reuse
 
-Status: Detailed implementation plan; SerpApi Google Lens and Sightengine image models verified from official docs
+Status: Implemented — prototype v1 (provider adapters mocked; no live paid calls)
 Last reviewed: 28 November 2026
 Estimated effort: 12–18 focused hours after credentials, provider-plan, and media-access checks
 Depends on: Phase 3 normalized media references and Phase 7 evidence/provenance conventions; Phase 9 consumes the result contract for presentation
@@ -33,9 +33,9 @@ Sightengine distinguishes swapped/manipulated faces inside otherwise-real imager
 
 The under-100-credit requirement is for ScrapeBadger. Phase 8 normally reuses Phase 3 cache and makes zero ScrapeBadger calls. SerpApi usage is counted against monthly searches; Sightengine usage is counted in provider operations. Record each provider's own usage separately. Never convert SerpApi searches or Sightengine operations into ScrapeBadger credits.
 
-Credential readiness: SerpApi requires `SERPAPI_API_KEY`. Sightengine requires both `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET`; only one Sightengine value was supplied, so the API user ID remains to be provided before integration. Credentials were pasted into chat and must be rotated before use. Secret values must never be written into docs, fixtures, browser code, request logs, or Git.
+Credential readiness: the local `.env.local` contains both Sightengine variable names with values; no value was printed or copied. `SERPAPI_API_KEY` is not configured in the local environment. Previously shared provider credentials should be rotated before any live use. No live provider request was made during implementation or tests. Secret values must never be written into docs, fixtures, browser code, request logs, or Git.
 
-Prototype default: use cached media metadata first; explicitly select each photo to analyze; send the stored public image URL to SerpApi Lens; fetch eligible `pbs.twimg.com` image bytes through a restricted server-side downloader and submit them to Sightengine via multipart form; do not use ScrapeBadger Bing Images as a reverse-image substitute. Use a local content hash and perceptual hash only if secure retrieval is permitted and fixture validation supports it.
+Prototype default: use cached media metadata first; explicitly select each photo to analyze; send the stored public image URL to SerpApi Lens; fetch eligible `pbs.twimg.com` image bytes through a restricted server-side downloader and submit them to Sightengine via multipart form; do not use ScrapeBadger Bing Images as a reverse-image substitute. The prototype computes SHA-256 for exact-file identity after safe retrieval. It does not calculate perceptual hashes or claim near-duplicate similarity; that remains deferred until a library and fixture-validated threshold are selected.
 
 ## 1. Separate the two media questions
 
@@ -241,7 +241,7 @@ Complete when Sightengine and SerpApi integrations use their verified schemas; S
 
 ### Step 1 — Verify account readiness and rotate credentials
 
-Rotate the credentials shared in chat. Configure server-only `SERPAPI_API_KEY`, `SIGHTENGINE_API_USER`, and `SIGHTENGINE_API_SECRET`. Obtain the missing Sightengine API user ID. Confirm current SerpApi monthly search quota and Sightengine operation quota in their dashboards before any live test. Never print credentials or full SerpApi URLs in logs.
+Rotate credentials previously shared in chat before live use. Sightengine's `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET` are configured in the local server environment. Configure a rotated `SERPAPI_API_KEY` server-side. Confirm current SerpApi monthly search quota and Sightengine operation quota in their dashboards before any live test. Never print credentials or full SerpApi URLs in logs.
 
 ### Step 2 — Freeze contracts and fixture corpus
 
@@ -274,3 +274,17 @@ Before execution, show how many SerpApi searches and Sightengine operations are 
 ### Step 9 — UI-ready response and tests
 
 Return two Sightengine scores, SerpApi visual/exact matches, source citations, coverage, both provider usage measures, cache state, and limitations. Test with mocks and fixtures; do not make live paid requests in CI. Manually inspect that provider matches are not worded as original-image creation or claim-truth evidence.
+
+## 10. Implementation status
+
+Implemented in prototype v1:
+
+- `lib/contracts/media-assessment.ts` defines versioned Sightengine, Google Lens, media processing, match, cache, and provider-usage contracts.
+- `lib/server/media-fetcher.ts` accepts only HTTPS `pbs.twimg.com` image URLs from normalized, session-owned media; resolves and pins public IP addresses, rejects redirects, enforces the 12 MiB and 40-million-pixel limits, sniffs JPEG/PNG/WebP signatures, and hashes bytes in memory. It does not persist image bytes or perform full local decoding.
+- `lib/server/media-providers.ts` implements Sightengine multipart `deepfake,genai` assessment and SerpApi Google Lens lookup. Credentials are sent only to provider endpoints and are not included in result objects, error strings, database rows, or logs.
+- `POST /api/reports/:reportId/media/analyze` accepts only `cached` or `refresh` plus a media index. It reads selected media from the session-owned Phase 3 cache and never accepts an arbitrary URL. Each provider is called at most once for one selected photo; provider failures are independent and do not become negative results.
+- `media_assessment_runs` (migration `0007_media_assessment.sql`) stores provider-specific normalized results, IDs, actual operation/search counts, status, hashes, and expiry. It stores no media bytes or original signed media URL. Fresh provider results are reused for 24 hours; failures are cached for five minutes; cached analysis can load saved results without a provider call.
+- The report workspace shows per-photo selection, explicit refresh disclosure, separate deepfake and AI-generated scores, Google Lens source matches and date quality, cache state, provider usage, and uncertainty/coverage limitations. Video/GIF items are marked unsupported without paid calls.
+- Exact local file reuse is limited to SHA-256 equality between media items previously assessed in the same report. No perceptual hash, near-duplicate, originality, or authenticity conclusion is implemented.
+
+Verification on 28 November 2026: focused Phase 8 tests passed (17 tests) and TypeScript passed. Tests mock provider requests and use synthetic image bytes. No live Sightengine, SerpApi, or ScrapeBadger request was made. The SerpApi adapter remains unavailable until a rotated `SERPAPI_API_KEY` is configured. The migration must be applied to Supabase before provider results can be persisted.

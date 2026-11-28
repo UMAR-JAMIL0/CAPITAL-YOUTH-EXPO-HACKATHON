@@ -4,6 +4,7 @@ import { getReportDetailsForSession } from "../../../../lib/repositories/reports
 import {
   readSessionIdFromCookieHeader,
 } from "../../../../lib/server/session.ts";
+import { getFreshSourceCache } from "../../../../lib/repositories/source-cache.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,27 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
     const report = await getReportDetailsForSession(reportId, sessionId);
     if (!report) return NextResponse.json({ error: "report_not_found" }, { status: 404 });
 
+    let media: Array<{
+      mediaIndex: number;
+      mediaKey: string | null;
+      type: "photo" | "video" | "animated_gif" | "unknown";
+      url: string | null;
+      previewImageUrl: string | null;
+      width: number | null;
+      height: number | null;
+      altText: string | null;
+    }> = [];
+    if (report.inputType === "post" && typeof report.sourceMeta.cacheKey === "string") {
+      try {
+        const cached = await getFreshSourceCache(report.sourceMeta.cacheKey);
+        if (cached && "post" in cached.normalizedResult) {
+          media = cached.normalizedResult.post.media.map((item, mediaIndex) => ({ mediaIndex, ...item }));
+        }
+      } catch {
+        media = [];
+      }
+    }
+
     const response = {
       id: report.id,
       inputUrl: report.inputUrl,
@@ -43,6 +65,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       accounts: report.accounts,
       evidenceItems: report.evidenceItems,
       events: report.events,
+      media,
     };
     return NextResponse.json(response);
   } catch {

@@ -22,6 +22,9 @@ const serverEnvSchema = z.object({
   MAKEREND_API_KEY: z.string().optional(),
   IMAGE_SEARCH_BASE_URL: optionalUrl,
   IMAGE_SEARCH_API_KEY: z.string().optional(),
+  SERPAPI_API_KEY: z.string().optional(),
+  SIGHTENGINE_API_USER: z.string().optional(),
+  SIGHTENGINE_API_SECRET: z.string().optional(),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;

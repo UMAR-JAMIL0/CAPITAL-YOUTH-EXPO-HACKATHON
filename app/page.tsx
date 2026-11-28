@@ -3,6 +3,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import styles from "./page.module.css";
 import type { NarrativeEvolutionResult } from "../lib/contracts/narrative-evolution.ts";
+import type { MediaAssessmentRun, MediaDescriptor } from "../lib/contracts/media-assessment.ts";
 
 type Claim = {
   id: string;
@@ -113,6 +114,8 @@ export default function HomePage() {
   const [ingestion, setIngestion] = useState<IngestionResult | null>(null);
   const [claimRun, setClaimRun] = useState<ClaimRun | null>(null);
   const [narrativeRun, setNarrativeRun] = useState<NarrativeRun | null>(null);
+  const [mediaItems, setMediaItems] = useState<MediaDescriptor[]>([]);
+  const [mediaRuns, setMediaRuns] = useState<Record<number, MediaAssessmentRun>>({});
   const [narrativeQuery, setNarrativeQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +160,8 @@ export default function HomePage() {
     setClaimRun(null);
     setNarrativeRun(null);
     setNarrativeQuery("");
+    setMediaItems([]);
+    setMediaRuns({});
     setIngestion(null);
     setReportId(null);
     try {
@@ -168,6 +173,15 @@ export default function HomePage() {
       const result = await readJson<IngestionResult & ApiError>(response);
       setIngestion(result);
       setReportId(result.reportId);
+      if (result.inputType === "post") {
+        try {
+          const reportResponse = await fetch(`/api/reports/${result.reportId}`);
+          const reportData = await readJson<{ media?: MediaDescriptor[] } & ApiError>(reportResponse);
+          setMediaItems(reportData.media ?? []);
+        } catch {
+          setNotice("Post lookup completed, but cached media could not be loaded.");
+        }
+      }
       if (result.inputType !== "post") {
         setNotice("Claim review requires a post URL.");
         return;
@@ -280,6 +294,35 @@ export default function HomePage() {
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "narrative_analysis_failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function analyzeMedia(mediaIndex: number, action: "cached" | "refresh") {
+    if (!reportId) return;
+    setBusy(`media:${mediaIndex}:${action}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/reports/${reportId}/media/analyze`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, mediaIndex }),
+      });
+      const run = await readJson<MediaAssessmentRun & ApiError>(response);
+      setMediaRuns((current) => ({ ...current, [mediaIndex]: run }));
+      if (action === "cached") {
+        setNotice("Saved media results loaded. No provider requests were made.");
+      } else {
+        const serp = run.providerUsage.serpapi;
+        const sight = run.providerUsage.sightengine;
+        const serpText = serp.cacheHit ? "saved result, 0 new searches" : serp.requests ? `${serp.requests} request, ${serp.searches ?? "unknown"} search unit(s)` : "no request";
+        const sightText = sight.cacheHit ? "saved result, 0 new operations" : sight.requests ? `${sight.requests} request, ${sight.operations ?? "unknown"} operations` : "no request";
+        setNotice(`Provider usage: SerpApi ${serpText}; Sightengine ${sightText}. ScrapeBadger credits: 0.`);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "media_analysis_failed");
     } finally {
       setBusy(null);
     }
@@ -422,6 +465,106 @@ export default function HomePage() {
                   <div className={styles.narrativeEmpty}>No topics or milestones are supported by the available snapshots.</div>
                 )}
               </>
+            )}
+          </section>
+        )}
+
+        {reportId && ingestion?.inputType === "post" && (
+          <section className={styles.mediaSection} aria-labelledby="media-heading">
+            <div className={styles.sectionHeading}>
+              <div>
+                <p className={styles.eyebrow}>PHASE 8</p>
+                <h2 id="media-heading">Image assessment</h2>
+              </div>
+            </div>
+            <p className={styles.mediaDisclosure}>
+              Select a photo before analysis. Refresh may make up to one SerpApi Google Lens search and one Sightengine request; Sightengine reports its actual operations afterward. This feature makes no ScrapeBadger request.
+            </p>
+            {mediaItems.length === 0 ? (
+              <div className={styles.narrativeEmpty}>No media was found in the cached post.</div>
+            ) : (
+              <div className={styles.mediaList}>
+                {mediaItems.map((media) => {
+                  const run = mediaRuns[media.mediaIndex];
+                  const refreshing = busy === `media:${media.mediaIndex}:refresh`;
+                  const cachedLoading = busy === `media:${media.mediaIndex}:cached`;
+                  const imageSource = media.previewImageUrl ?? media.url;
+                  return (
+                    <article className={styles.mediaItem} key={`${media.mediaIndex}:${media.mediaKey ?? "unknown"}`}>
+                      <div className={styles.mediaPreview}>
+                        {imageSource && media.type === "photo" ? (
+                          <img src={imageSource} alt={media.altText || `Post photo ${media.mediaIndex + 1}`} />
+                        ) : (
+                          <span>{statusLabel(media.type)} media</span>
+                        )}
+                      </div>
+                      <div className={styles.mediaMain}>
+                        <div className={styles.mediaHeading}>
+                          <div>
+                            <span className={styles.narrativeKind}>{statusLabel(media.type).toUpperCase()} {String(media.mediaIndex + 1).padStart(2, "0")}</span>
+                            <h3>{media.altText || `Post media ${media.mediaIndex + 1}`}</h3>
+                          </div>
+                          <span className={styles.mediaDimensions}>{media.width && media.height ? `${media.width} × ${media.height}` : statusLabel(media.type)}</span>
+                        </div>
+                        {media.type === "photo" && media.url ? (
+                          <div className={styles.mediaActions}>
+                            <button className={styles.quietButton} type="button" onClick={() => void analyzeMedia(media.mediaIndex, "cached")} disabled={busy !== null}>
+                              {cachedLoading ? "Loading saved results…" : "Load saved results"}
+                            </button>
+                            <button className={styles.mediaRefreshButton} type="button" onClick={() => void analyzeMedia(media.mediaIndex, "refresh")} disabled={busy !== null}>
+                              {refreshing ? "Analyzing…" : "Refresh providers"}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className={styles.mediaUnsupported}>Photo-only providers; no paid call was made for this item.</p>
+                        )}
+                        {run && (
+                          <div className={styles.mediaResults}>
+                            <section className={styles.mediaResultGroup}>
+                              <div className={styles.mediaResultHeading}>
+                                <h4>AI manipulation assessment</h4>
+                                <span>{statusLabel(run.deepfake.status)}</span>
+                              </div>
+                              <div className={styles.modelScores}>
+                                <div><span>Deepfake signal</span><strong>{run.deepfake.models.deepfake.score === null ? "Unavailable" : `${Math.round(run.deepfake.models.deepfake.score * 100)}%`}</strong></div>
+                                <div><span>AI-generated signal</span><strong>{run.deepfake.models.aiGenerated.score === null ? "Unavailable" : `${Math.round(run.deepfake.models.aiGenerated.score * 100)}%`}</strong></div>
+                                <div><span>Sightengine operations</span><strong>{run.deepfake.operations ?? "Unknown"}</strong></div>
+                              </div>
+                              <p className={styles.mediaCaveat}>These model scores are uncertain signals, not proof that an image is authentic or manipulated.</p>
+                            </section>
+                            <section className={styles.mediaResultGroup}>
+                              <div className={styles.mediaResultHeading}>
+                                <h4>Where this image appeared</h4>
+                                <span>{statusLabel(run.imageReuse.status)}</span>
+                              </div>
+                              <p className={styles.mediaCaveat}>{run.imageReuse.coverageNote}</p>
+                              {run.imageReuse.matches.length > 0 && (
+                                <ul className={styles.mediaMatchList}>
+                                  {run.imageReuse.matches.map((match) => (
+                                    <li key={match.id}>
+                                      {match.thumbnailUrl && <img src={match.thumbnailUrl} alt="" />}
+                                      <div>
+                                        <span>{statusLabel(match.matchKind)} · {match.domain}</span>
+                                        <a href={match.pageUrl} target="_blank" rel="noreferrer">{match.title || match.domain}</a>
+                                        <small>{match.providerDateLabel ? `Provider date: ${match.providerDateLabel}` : "Date unavailable"} · {match.dateQuality === "provider_index" ? "provider index date" : "date unknown"}</small>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </section>
+                            {(run.deepfake.limitations.length > 0 || run.imageReuse.limitations.length > 0) && (
+                              <div className={styles.mediaLimitations}>
+                                {[...new Set([...run.deepfake.limitations, ...run.imageReuse.limitations])].map((item) => <span key={item}>{statusLabel(item)}</span>)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
             )}
           </section>
         )}
