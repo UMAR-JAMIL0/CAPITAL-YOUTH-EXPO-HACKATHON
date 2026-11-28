@@ -1,0 +1,44 @@
+.appShell {
+  min-height: 100vh;
+  background: #f2f5f2;
+  color: #182c24;
+}
+
+.topBar {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 0 max(24px, calc((100vw - 1120px) / 2));
+  border-bottom: 1px solid #dce4df;
+  background: #fff;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #172d25;
+  font-size: 14px;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.brandMark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 5px;
+  background: #17654f;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.topBarMeta {
+  color: #68776f;
+  font-size: 10px;
+  font-weight: 750;
+}

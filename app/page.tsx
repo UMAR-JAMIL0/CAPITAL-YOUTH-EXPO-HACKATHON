@@ -9,6 +9,8 @@ import type { AccountBehaviorResult } from "../lib/contracts/account-behavior.ts
 import type { ReportHistorySummary } from "../lib/contracts/reports.ts";
 import InvestigationDashboard from "../components/investigation/InvestigationDashboard.tsx";
 import CoordinationMap from "../components/investigation/CoordinationMap.tsx";
+import WorkspaceNavigation from "../components/navigation/WorkspaceNavigation.tsx";
+import { rememberActiveReport } from "../lib/client/active-report.ts";
 
 type Claim = {
   id: string;
@@ -257,6 +259,7 @@ export default function HomePage() {
     setAccountRun(null);
     try {
       const report = await loadReport(id);
+      rememberActiveReport({ reportId: id, url: report.canonicalUrl, inputType: report.inputType });
       setIngestion({ reportId: id, inputType: report.inputType, status: report.status, sourceMeta: { creditsUsed: report.creditsUsed, cacheKey: typeof report.sourceMeta.cacheKey === "string" ? report.sourceMeta.cacheKey : undefined } });
       const savedClaim = getFeaturePayload<ClaimRun>(report, "claim_verification");
       if (savedClaim) setClaimRun(savedClaim);
@@ -296,6 +299,7 @@ export default function HomePage() {
       const result = await readJson<IngestionResult & ApiError>(response);
       setIngestion(result);
       setReportId(result.reportId);
+      rememberActiveReport({ reportId: result.reportId, url: postUrl, inputType: result.inputType });
       try {
         const submitted = new URL(postUrl);
         const firstPathSegment = submitted.pathname.split("/").filter(Boolean)[0];
@@ -512,6 +516,8 @@ export default function HomePage() {
           </button>
         </div>
       </header>
+
+      <WorkspaceNavigation />
 
       {historyOpen && (
         <div className={styles.historyBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>

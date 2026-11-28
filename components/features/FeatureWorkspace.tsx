@@ -1,0 +1,504 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import type { ActiveReport } from "../../lib/client/active-report.ts";
+import { readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
+import type { FeatureDefinition } from "../../lib/features/catalog.ts";
+import type { Claim, ClaimEvidence } from "../../lib/contracts/claim-verification.ts";
+import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
+import type { MediaAssessmentRun, MediaDescriptor } from "../../lib/contracts/media-assessment.ts";
+import type { NarrativeEvolutionResult } from "../../lib/contracts/narrative-evolution.ts";
+import type { Phase5Result } from "../../lib/contracts/phase5-coordination.ts";
+import CoordinationMap from "../investigation/CoordinationMap.tsx";
+import styles from "./FeatureWorkspace.module.css";
+
+type FeatureReport = {
+  id: string;
+  canonicalUrl: string;
+  inputUrl: string;
+  inputType: "post" | "profile";
+  media: MediaDescriptor[];
+};
+
+type ClaimRun = {
+  status: string;
+  claims: Claim[];
+  evidence: ClaimEvidence[];
+  providerUsage: { requestCount: number; creditsUsed: number | null; documentedCreditsPerRequest: number | null; requestAudits: Array<{ cacheHit: boolean; endpoint: string; creditsUsed: number | null }> };
+  limitations: string[];
+};
+
+type AccountResponse = {
+  source: string;
+  username: string;
+  totalCreditsUsed: number;
+  requestCount: number;
+  fetchedAt: string;
+  result: AccountBehaviorResult;
+};
+
+type NarrativeResponse = {
+  source: "cache" | "refresh";
+  result: NarrativeEvolutionResult;
+  providerUsage: { requestCount: number; creditsUsed: number | null; cacheHits: number; requests: Array<{ query: string; cacheHit: boolean; creditsUsed: number | null }> };
+};
+
+type ApiError = { error?: string; message?: string };
+type JsonRecord = Record<string, unknown>;
+
+async function requestJson<T>(response: Response): Promise<T> {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = payload as ApiError;
+    throw new Error(error.message ?? error.error ?? `request_failed_${response.status}`);
+  }
+  return payload as T;
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function record(value: unknown): JsonRecord {
+  return isRecord(value) ? value : {};
+}
+
+function array<T = unknown>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+
+function string(value: unknown, fallback = "Not available"): string {
+  return typeof value === "string" && value.trim() ? value.replaceAll("_", " ") : fallback;
+}
+
+function score(value: unknown, ratio = false): string {
+  return typeof value === "number" && Number.isFinite(value) ? `${Math.round(ratio ? value * 100 : value)}%` : "—";
+}
+
+function date(value: unknown): string {
+  if (typeof value !== "string") return "Date unavailable";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "Date unavailable" : parsed.toLocaleString();
+}
+
+function normalizeFeatureError(message: string): string {
+  if (message.includes("NEXT_PUBLIC_SUPABASE") || message.includes("SUPABASE_SERVICE_ROLE_KEY") || message.includes("invalid_environment")) {
+    return "Post-based analysis is unavailable because production report storage is not configured. Add the Supabase project URL, anon key, and service-role key to Vercel, then redeploy.";
+  }
+  return message.replaceAll("_", " ");
+}
+
+export default function FeatureWorkspace({ feature }: { feature: FeatureDefinition }) {
+  const isAccount = feature.mode === "account";
+  const [postUrl, setPostUrl] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [activeReport, setActiveReport] = useState<ActiveReport | null>(null);
+  const [report, setReport] = useState<FeatureReport | null>(null);
+  const [result, setResult] = useState<unknown>(null);
+  const [selectedMedia, setSelectedMedia] = useState(0);
+  const [narrativeQuery, setNarrativeQuery] = useState("");
+  const [narrativeCount, setNarrativeCount] = useState(20);
+  const [claimAction, setClaimAction] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+
+  useEffect(() => {
+    const saved = readActiveReport();
+    if (saved) {
+      setActiveReport(saved);
+      setPostUrl(saved.url);
+    }
+    if (!isAccount) {
+      void fetch("/api/health", { cache: "no-store" }).then((response) => {
+        if (!response.ok) setStorageUnavailable(true);
+      }).catch(() => setStorageUnavailable(true));
+    }
+  }, [isAccount]);
+
+  const mediaChoices = useMemo(() => (report?.media ?? []).filter((item) => item.type === "photo" && (item.url || item.previewImageUrl)), [report]);
+  const activeReportMatchesInput = activeReport?.inputType === "post" && sameReportUrl(activeReport.url, postUrl);
+
+  async function loadReportDetails(id: string): Promise<FeatureReport> {
+    const response = await fetch(`/api/reports/${id}`, { cache: "no-store" });
+    const loaded = await requestJson<FeatureReport & ApiError>(response);
+    setReport(loaded);
+    setActiveReport({ reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType });
+    setPostUrl(loaded.canonicalUrl);
+    rememberActiveReport({ reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType });
+    setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
+    return loaded;
+  }
+
+  async function prepareReport(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (!postUrl.trim()) return;
+    setBusy("prepare");
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    try {
+      if (activeReportMatchesInput && activeReport) {
+        await loadReportDetails(activeReport.reportId);
+        setNotice("Active report loaded. No ScrapeBadger collection request was made.");
+        return;
+      }
+      const collected = await requestJson<{ reportId: string; canonicalUrl?: string; inputType: "post" | "profile"; status: string; sourceMeta?: { creditsUsed?: number | null } } & ApiError>(await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: postUrl.trim() }),
+      }));
+      const saved = { reportId: collected.reportId, url: collected.canonicalUrl ?? postUrl.trim(), inputType: collected.inputType } satisfies ActiveReport;
+      setActiveReport(saved);
+      rememberActiveReport(saved);
+      await loadReportDetails(collected.reportId);
+      setNotice(`Report ready (${collected.status}). Collection usage: ${collected.sourceMeta?.creditsUsed ?? "not reported"} credits.`);
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "report_prepare_failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runPostFeature(action: "cached_analysis" | "refresh" | "cached" | "refresh_media" | "run") {
+    if (!report) {
+      setError("Load a post report before running this feature.");
+      return;
+    }
+    if (report.inputType !== "post" && feature.mode !== "post") {
+      setError("This feature needs a post with photo media.");
+      return;
+    }
+    if (feature.slug === "narrative-evolution" && action === "refresh" && !narrativeQuery.trim()) {
+      setError("Enter a query before requesting a narrative refresh.");
+      return;
+    }
+    if (feature.mode === "media" && mediaChoices.length === 0) {
+      setError("This report has no supported photo media to assess.");
+      return;
+    }
+    setBusy(action);
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    try {
+      let response: Response;
+      if (feature.slug === "claim-verification") {
+        response = await fetch(`/api/reports/${report.id}/claims/extract`, { method: "POST" });
+        const payload = await requestJson<{ result: ClaimRun } & ApiError>(response);
+        setResult(payload.result);
+        setNotice("Claim assessment complete. Evidence search usage is shown with the result.");
+      } else if (feature.slug === "narrative-evolution") {
+        const body = action === "refresh"
+          ? { action, queries: [{ query: narrativeQuery.trim(), queryType: "Latest", count: narrativeCount }] }
+          : { action: "cached_analysis" };
+        const payload = await requestJson<NarrativeResponse & ApiError>(await fetch(`/api/reports/${report.id}/narrative-evolution`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+        }));
+        setResult(payload);
+        setNotice(action === "refresh"
+          ? `Refresh completed. ${payload.providerUsage.requestCount} request(s), ${payload.providerUsage.creditsUsed ?? "unknown"} provider-reported credits.`
+          : "Saved-snapshot analysis complete. No ScrapeBadger request was made.");
+      } else if (feature.slug === "coordination" || feature.slug === "post-boost") {
+        const payload = await requestJson<{ result: Phase5Result } & ApiError>(await fetch(`/api/reports/${report.id}/phase5`, { method: "POST" }));
+        setResult(payload.result);
+        setNotice("Assessment completed from the collected report. No new ScrapeBadger request was made.");
+      } else {
+        const mediaAction = action === "refresh_media" ? "refresh" : "cached";
+        const payload = await requestJson<MediaAssessmentRun & ApiError>(await fetch(`/api/reports/${report.id}/media/analyze`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: mediaAction, mediaIndex: selectedMedia }),
+        }));
+        setResult(payload);
+        const serp = payload.providerUsage.serpapi;
+        const sight = payload.providerUsage.sightengine;
+        setNotice(mediaAction === "cached"
+          ? "Saved assessment checked. No provider request was made."
+          : `Provider usage: Sightengine ${sight.operations ?? "unknown"} operation(s); SerpApi ${serp.searches ?? "unknown"} search(es).`);
+      }
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "feature_analysis_failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runAccountCheck(refresh: boolean) {
+    const normalized = accountName.trim().replace(/^@/, "");
+    if (!normalized) return;
+    setBusy(refresh ? "account-refresh" : "account");
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    try {
+      const payload = await requestJson<AccountResponse & ApiError>(await fetch("/api/accounts/analyze", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: normalized, refresh, maxItems: 10 }),
+      }));
+      setResult(payload);
+      setNotice(payload.source === "cache" || payload.source === "local_cache"
+        ? "Saved account assessment loaded. No new provider request was made."
+        : `Account assessment complete. ScrapeBadger reported ${payload.totalCreditsUsed} credits across ${payload.requestCount} requests.`);
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "account_analysis_failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function searchClaimEvidence(claimId: string, query: string) {
+    if (!report) return;
+    setClaimAction(`search:${claimId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await requestJson<{ result: ClaimRun; requestCreditGuard?: { documentedCreditsPerRequest: number; maxCreditsPerRequest: number } } & ApiError>(await fetch(`/api/reports/${report.id}/claims/${encodeURIComponent(claimId)}/search`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(query.trim() ? { query: query.trim(), count: 10 } : { count: 10 }),
+      }));
+      setResult(response.result);
+      const audit = response.result.providerUsage.requestAudits.at(-1);
+      setNotice(audit?.cacheHit ? "Evidence results loaded from cache. New credits used: 0." : `Evidence search complete. Actual usage: ${audit?.creditsUsed ?? "not reported"} credits; documented charge: ${response.result.providerUsage.documentedCreditsPerRequest ?? response.requestCreditGuard?.documentedCreditsPerRequest ?? "unknown"}.`);
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "claim_search_failed"));
+    } finally {
+      setClaimAction(null);
+    }
+  }
+
+  async function saveClaimReview(claimId: string, evidenceRelations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) {
+    if (!report) return;
+    setClaimAction(`review:${claimId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await requestJson<{ result: ClaimRun } & ApiError>(await fetch(`/api/reports/${report.id}/claims/${encodeURIComponent(claimId)}/evaluate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ evidenceRelations }),
+      }));
+      setResult(response.result);
+      setNotice("Evidence review saved to this report.");
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "claim_review_failed"));
+    } finally {
+      setClaimAction(null);
+    }
+  }
+
+  return (
+    <section className={styles.workspace}>
+      <div className={styles.heading}>
+        <div><p className={styles.eyebrow}>{feature.phase} · FEATURE WORKSPACE</p><h1>{feature.title}</h1></div>
+        {report && <span className={styles.reportBadge}>REPORT {report.id.slice(0, 8)}</span>}
+      </div>
+      <p className={styles.intro}>{descriptionFor(feature.slug)}</p>
+
+      {storageUnavailable && !isAccount && (
+        <div className={styles.configurationNotice} role="status">
+          <strong>Post report storage is unavailable in production.</strong>
+          <span>Configure the Supabase project URL, anon key, and service-role key in Vercel before post-based analyses can run.</span>
+        </div>
+      )}
+
+      {feature.slug === "account-behavior" ? (
+        <section className={styles.inputSection} aria-labelledby="account-input-title">
+          <h2 id="account-input-title">Account to assess</h2>
+          <form className={styles.inputForm} onSubmit={(event) => { event.preventDefault(); void runAccountCheck(false); }}>
+            <label className={styles.field}><span>X username</span><input value={accountName} maxLength={15} onChange={(event) => setAccountName(event.target.value.replace(/^@/, ""))} placeholder="account_name" autoComplete="off" /></label>
+            <button className={styles.primaryButton} type="submit" disabled={!accountName.trim() || busy !== null}>{busy === "account" ? <><span className={styles.spinner} /> Checking</> : "Check account"}</button>
+            <button className={styles.secondaryButton} type="button" disabled={!accountName.trim() || busy !== null} onClick={() => void runAccountCheck(true)}>{busy === "account-refresh" ? <><span className={styles.spinner} /> Refreshing</> : "Refresh from source"}</button>
+          </form>
+          <p className={styles.costNote}>Cache-first check. A cache miss may use one profile request and one recent-post request (up to 10 posts); refresh bypasses saved account results.</p>
+        </section>
+      ) : (
+        <>
+          <section className={styles.inputSection} aria-labelledby="post-input-title">
+            <h2 id="post-input-title">Source post</h2>
+            <form className={styles.inputForm} onSubmit={(event) => void prepareReport(event)}>
+              <label className={styles.field}><span>X post URL</span><input type="url" required maxLength={2048} value={postUrl} onChange={(event) => setPostUrl(event.target.value)} placeholder="https://x.com/account/status/…" /></label>
+              <button className={styles.primaryButton} type="submit" disabled={!postUrl.trim() || busy !== null}>{busy === "prepare" ? <><span className={styles.spinner} /> Loading report</> : activeReportMatchesInput ? "Load active report" : "Prepare report"}</button>
+            </form>
+            <p className={styles.costNote}>Preparing a new report can use ScrapeBadger. The active report is reused across feature pages in this browser session. Feature requests run only when you select an analysis action.</p>
+          </section>
+
+          {report && (
+            <section className={styles.reportContext} aria-label="Active report">
+              <div><span className={styles.contextLabel}>ACTIVE REPORT</span><strong>{report.canonicalUrl}</strong><small>{report.inputType} · {report.media.length} media items</small></div>
+              {feature.mode === "media" && mediaChoices.length > 0 && <label className={styles.mediaSelect}><span>Photo</span><select value={selectedMedia} onChange={(event) => setSelectedMedia(Number(event.target.value))}>{mediaChoices.map((media) => <option value={media.mediaIndex} key={media.mediaIndex}>Photo {media.mediaIndex + 1}{media.width && media.height ? ` · ${media.width} × ${media.height}` : ""}</option>)}</select></label>}
+            </section>
+          )}
+
+          {report && feature.slug === "narrative-evolution" && (
+            <section className={styles.querySection}>
+              <label className={styles.field}><span>Optional refresh query</span><input value={narrativeQuery} maxLength={500} onChange={(event) => setNarrativeQuery(event.target.value)} placeholder="A phrase, event, or claim to search" /></label>
+              <label className={styles.countField}><span>Count</span><input type="number" min={1} max={98} value={narrativeCount} onChange={(event) => setNarrativeCount(Math.max(1, Math.min(98, Number(event.target.value) || 1)))} /></label>
+            </section>
+          )}
+
+          <section className={styles.actions} aria-label={`${feature.title} actions`}>
+            {feature.slug === "narrative-evolution" ? <>
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("cached_analysis")}>{busy === "cached_analysis" ? <><span className={styles.spinner} /> Analyzing</> : "Analyze saved snapshots"}</button>
+              <button className={styles.secondaryButton} type="button" disabled={!report || !narrativeQuery.trim() || busy !== null} onClick={() => void runPostFeature("refresh")}>{busy === "refresh" ? <><span className={styles.spinner} /> Searching</> : "Search and refresh"}</button>
+            </> : feature.mode === "media" ? <>
+              <button className={styles.primaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("cached")}>{busy === "cached" ? <><span className={styles.spinner} /> Checking cache</> : "Check saved assessment"}</button>
+              <button className={styles.secondaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("refresh_media")}>{busy === "refresh_media" ? <><span className={styles.spinner} /> Assessing</> : "Run provider assessment"}</button>
+            </> : <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>}
+          </section>
+          {feature.mode === "media" && <p className={styles.costNote}>The provider assessment checks both Sightengine manipulation signals and SerpApi image reuse for the selected photo. The saved-assessment action makes no provider request.</p>}
+        </>
+      )}
+
+      {error && <div className={styles.alertError} role="alert">{error}</div>}
+      {notice && <div className={styles.alertNotice} role="status">{notice}</div>}
+      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} claimAction={claimAction} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
+      {!result && !error && <div className={styles.emptyState}><span className={styles.emptyMark}>{feature.phase.replace("PHASE ", "")}</span><div><strong>Ready when you are</strong><span>{isAccount ? "Enter a username to review the behavior signals." : "Load a report, then run this feature when you choose."}</span></div></div>}
+    </section>
+  );
+}
+
+function descriptionFor(slug: string): string {
+  const descriptions: Record<string, string> = {
+    "claim-verification": "Extract checkable claims from a post and inspect the source evidence behind each assessment.",
+    "narrative-evolution": "Compare the available snapshots to see how topics and milestones change over the observed window.",
+    "account-behavior": "Review automation likelihood from profile, activity, content, interaction, and network signals.",
+    coordination: "Compare broad-trend evidence with coordinated amplification signals and inspect the sampled account network.",
+    "post-boost": "Review the observed factors behind unusual post amplification, with confidence and coverage shown separately.",
+    deepfake: "Inspect Sightengine deepfake and AI-generated model signals for each supported photo.",
+    "image-reuse": "Search for indexed visual matches and inspect where similar images appeared.",
+  };
+  return descriptions[slug] ?? "Run this investigation feature against the selected public post.";
+}
+
+function FeatureResult({ feature, value, claimAction, onClaimSearch, onClaimReview }: { feature: FeatureDefinition; value: unknown; claimAction: string | null; onClaimSearch: (claimId: string, query: string) => void; onClaimReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+  if (feature.slug === "claim-verification") return <ClaimResults value={value} claimAction={claimAction} onSearch={onClaimSearch} onReview={onClaimReview} />;
+  if (feature.slug === "narrative-evolution") return <NarrativeResults value={value} />;
+  if (feature.slug === "account-behavior") return <AccountResults value={value} />;
+  if (feature.slug === "coordination") return <CoordinationResults value={value} />;
+  if (feature.slug === "post-boost") return <BoostResults value={value} />;
+  if (feature.slug === "deepfake") return <DeepfakeResults value={value} />;
+  return <ImageReuseResults value={value} />;
+}
+
+function ResultHeader({ label, status, detail }: { label: string; status: unknown; detail?: string }) {
+  return <div className={styles.resultHeader}><div><p className={styles.eyebrow}>ASSESSMENT OUTPUT</p><h2>{label}</h2></div><span className={styles.status}>{string(status, "result available")}</span>{detail && <span className={styles.resultDetail}>{detail}</span>}</div>;
+}
+
+function ClaimResults({ value, claimAction, onSearch, onReview }: { value: unknown; claimAction: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+  const run = record(value) as unknown as ClaimRun;
+  return <section className={styles.results}>
+    <ResultHeader label="Claim verification" status={run.status} detail={`${run.claims?.length ?? 0} claims · ${run.providerUsage?.requestCount ?? 0} evidence requests · ${run.providerUsage?.creditsUsed ?? "unknown"} credits`} />
+    {run.claims?.length ? <div className={styles.resultList}>{run.claims.map((claim) => <ClaimCard key={claim.id} claim={claim} evidence={(run.evidence ?? []).filter((item) => item.claimId === claim.id)} busy={claimAction} onSearch={onSearch} onReview={onReview} />)}</div> : <EmptyResult text="No checkable claims were returned for this post." />}
+    <Limitations items={run.limitations ?? []} />
+  </section>;
+}
+
+function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim; evidence: ClaimEvidence[]; busy: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+  const [query, setQuery] = useState("");
+  const [relations, setRelations] = useState<Record<string, ClaimEvidence["relation"]>>({});
+  const searchBusy = busy === `search:${claim.id}`;
+  const reviewBusy = busy === `review:${claim.id}`;
+  return <article className={styles.resultItem}>
+    <div className={styles.itemTop}><span className={styles.status}>{string(claim.status)}</span><span>Confidence {score(claim.confidence, true)}</span></div>
+    <h3>{claim.text}</h3><p>{claim.explanation}</p>
+    {claim.checkability === "checkable" && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={500} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
+    {evidence.map((item) => <div className={styles.evidenceSource} key={item.id}><a className={styles.sourceLink} href={item.url} target="_blank" rel="noreferrer"><strong>{item.publisher ?? item.domain}</strong><span>{item.title ?? item.relation}</span><small>{item.excerpt}</small></a><label><span>Evidence relation</span><select value={relations[item.id] ?? item.relation} onChange={(event) => setRelations((current) => ({ ...current, [item.id]: event.target.value as ClaimEvidence["relation"] }))}><option value="supports">Supports</option><option value="contradicts">Contradicts</option><option value="context">Context</option><option value="not_relevant">Not relevant</option></select></label></div>)}
+    {evidence.length > 0 && <button className={styles.reviewButton} type="button" disabled={busy !== null} onClick={() => onReview(claim.id, evidence.map((item) => ({ evidenceId: item.id, relation: relations[item.id] ?? item.relation })))}>{reviewBusy ? "Saving review" : "Save evidence review"}</button>}
+    {claim.limitations.length > 0 && <small className={styles.claimLimit}>{claim.limitations.join(" · ")}</small>}
+  </article>;
+}
+
+function NarrativeResults({ value }: { value: unknown }) {
+  const response = record(value) as unknown as NarrativeResponse;
+  const result = response.result;
+  return <section className={styles.results}>
+    <ResultHeader label="Narrative evolution" status={result?.status} detail={`${result?.sample?.tweetCount ?? 0} posts · ${result?.sample?.authorCount ?? 0} accounts · ${result?.sample?.snapshotCount ?? 0} snapshots`} />
+    <p className={styles.windowLine}>Observed window: {date(result?.window?.start)} to {date(result?.window?.end)} · Source: {response.source}</p>
+    {result?.milestones?.length ? <div className={styles.timeline}>{result.milestones.map((item) => <article className={styles.timelineItem} key={item.id}><time>{date(item.observedAt)}</time><div><h3>{item.title}</h3><p>{item.description}</p>{item.sourceDomains.length > 0 && <small>{item.sourceDomains.join(" · ")}</small>}</div></article>)}</div> : <EmptyResult text="No narrative milestones are available in the observed snapshots." />}
+    {result?.topics?.length > 0 && <div className={styles.topicList}>{result.topics.map((topic) => <article className={styles.topicItem} key={topic.id}><div><strong>{topic.label}</strong><small>{topic.terms.join(" · ")}</small></div><span>{topic.tweetCount} posts<br />{topic.authorCount} accounts</span></article>)}</div>}
+    <UsageLine text={`${response.providerUsage?.requestCount ?? 0} refresh requests · ${response.providerUsage?.creditsUsed ?? 0} reported credits · ${response.providerUsage?.cacheHits ?? 0} cache hits`} />
+    <Limitations items={result?.limitations ?? []} />
+  </section>;
+}
+
+function AccountResults({ value }: { value: unknown }) {
+  const response = record(value) as unknown as AccountResponse;
+  const result = response.result;
+  return <section className={styles.results}>
+    <ResultHeader label={`@${response.username ?? "account"}`} status={result?.aggregate?.status} detail={`${response.source} · ${response.totalCreditsUsed} credits · ${response.requestCount} requests`} />
+    <p className={styles.summary}>{result?.aggregate?.summary}</p>
+    <div className={styles.metricStrip}><Metric label="Automation likelihood" value={result?.assessments?.[0]?.label ?? "unclear"} /><Metric label="Score" value={score(result?.assessments?.[0]?.score)} /><Metric label="Confidence" value={score(result?.assessments?.[0]?.confidence, true)} /><Metric label="Recent posts" value={result?.assessments?.[0]?.dataCoverage?.activityPosts ?? 0} /></div>
+    {(result?.assessments?.[0]?.signals ?? []).map((signal) => <article className={styles.signalItem} key={signal.code}><span className={`${styles.signalDot} ${signal.direction === "raises" ? styles.signalWarm : signal.direction === "lowers" ? styles.signalCool : ""}`} /><div><strong>{signal.title}</strong><p>{signal.explanation}</p><small>{signal.category} · {signal.direction} · {signal.observed ? "observed" : "not observed"}</small></div></article>)}
+    <Limitations items={result?.assessments?.[0]?.limitations ?? result?.limitations ?? []} />
+  </section>;
+}
+
+function CoordinationResults({ value }: { value: unknown }) {
+  const result = record(value) as unknown as Phase5Result;
+  const narrative = result.narrative;
+  return <section className={styles.results}>
+    <ResultHeader label="Coordination vs. broad trend" status={narrative.status} detail={`${narrative.sample.tweetCount} posts · ${narrative.sample.uniqueAuthorCount} authors · confidence ${score(narrative.confidence, true)}`} />
+    <div className={styles.metricStrip}><Metric label="Broad trend signals" value={score(narrative.broadTrendScore)} /><Metric label="Coordinated amplification" value={score(narrative.coordinatedAmplificationScore)} /><Metric label="Network accounts" value={result.graph.nodes.length} /><Metric label="Evidence links" value={result.graph.edges.length} /></div>
+    <div className={styles.coordinationMap}><CoordinationMap graph={result.graph} narrativeStatus={narrative.status} postBoostStatus={result.postBoost.status} /></div>
+    <div className={styles.resultList}>{result.graph.clusters.slice(0, 8).map((cluster) => <article className={styles.resultItem} key={cluster.id}><div className={styles.itemTop}><strong>Cluster · {cluster.memberAccountIds.length} accounts</strong><span>Score {score(cluster.score)} · density {score(cluster.density, true)}</span></div><p>{cluster.summary}</p><EvidenceList items={cluster.signals} /></article>)}</div>
+    <Limitations items={result.limitations} />
+  </section>;
+}
+
+function BoostResults({ value }: { value: unknown }) {
+  const result = record(value) as unknown as Phase5Result;
+  const assessment = result.postBoost;
+  const factors = Object.entries(assessment.factorScores).filter((entry): entry is [string, number] => typeof entry[1] === "number");
+  return <section className={styles.results}>
+    <ResultHeader label="Post boost assessment" status={assessment.status} detail={`Overall score ${score(assessment.score)} · confidence ${score(assessment.confidence, true)}`} />
+    <div className={styles.factorList}>{factors.length ? factors.map(([label, value]) => <div className={styles.factor} key={label}><div><span>{label.replaceAll(/([A-Z])/g, " $1").replaceAll("_", " ")}</span><strong>{score(value)}</strong></div><div className={styles.track}><span style={{ width: `${value}%` }} /></div></div>) : <EmptyResult text="No factor scores are available for this sample." />}</div>
+    <div className={styles.metricStrip}><Metric label="Participant surfaces" value={Object.values(assessment.observed.participantCounts).reduce((sum, item) => sum + item, 0)} /><Metric label="Metric snapshots" value={assessment.observed.snapshotCount} /><Metric label="Velocity data" value={assessment.observed.velocityAvailable ? "Available" : "Unavailable"} /></div>
+    <EvidenceList items={assessment.evidence} />
+    <Limitations items={assessment.limitations} />
+  </section>;
+}
+
+function DeepfakeResults({ value }: { value: unknown }) {
+  const run = record(value) as unknown as MediaAssessmentRun;
+  const assessment = run.deepfake;
+  return <section className={styles.results}>
+    <ResultHeader label={`Photo ${assessment.mediaIndex + 1} · manipulation signals`} status={assessment.status} detail={`Provider ${assessment.provider ?? "unavailable"} · ${assessment.operations ?? "unknown"} operations · ${assessment.cacheHit ? "cached" : "fresh"}`} />
+    <div className={styles.metricStrip}><Metric label="Deepfake signal" value={score(assessment.models.deepfake.score, true)} /><Metric label="AI-generated signal" value={score(assessment.models.aiGenerated.score, true)} /><Metric label="Model set" value={assessment.modelSet.join(" · ")} /><Metric label="Image type" value={run.processing.mimeType ?? "unknown"} /></div>
+    <Limitations items={assessment.limitations} />
+  </section>;
+}
+
+function ImageReuseResults({ value }: { value: unknown }) {
+  const run = record(value) as unknown as MediaAssessmentRun;
+  const assessment = run.imageReuse;
+  return <section className={styles.results}>
+    <ResultHeader label={`Photo ${assessment.mediaIndex + 1} · reverse image search`} status={assessment.status} detail={`${assessment.searches ?? 0} searches · ${assessment.matches.length} matches · ${assessment.cacheHit ? "cached" : "fresh"}`} />
+    <p className={styles.summary}>{assessment.coverageNote}</p>
+    {assessment.matches.length ? <div className={styles.resultList}>{assessment.matches.map((match) => <article className={styles.matchItem} key={match.id}>
+      {match.thumbnailUrl && <img src={match.thumbnailUrl} alt="Matched image thumbnail" />}
+      <div><span className={styles.matchDomain}>{match.domain} · {match.matchKind.replaceAll("_", " ")}</span><a href={match.pageUrl} target="_blank" rel="noreferrer"><strong>{match.title ?? match.domain}</strong></a><small>{match.source ?? "Source unavailable"} · {match.providerDateLabel ?? "Date not provided"}</small></div>
+    </article>)}</div> : <EmptyResult text="No indexed matches were returned. This does not prove that the image is original." />}
+    <Limitations items={assessment.limitations} />
+  </section>;
+}
+
+function Metric({ label, value }: { label: string; value: unknown }) {
+  return <div className={styles.metric}><span>{label}</span><strong>{typeof value === "string" || typeof value === "number" ? value : "—"}</strong></div>;
+}
+
+function EvidenceList({ items }: { items: Array<{ code: string; title: string; explanation: string; direction: string }> }) {
+  return <div className={styles.evidenceList}>{items.slice(0, 6).map((item) => <div className={styles.evidenceItem} key={item.code}><strong>{item.title}</strong><span>{item.direction.replaceAll("_", " ")}</span><p>{item.explanation}</p></div>)}</div>;
+}
+
+function UsageLine({ text }: { text: string }) {
+  return <p className={styles.usageLine}>{text}</p>;
+}
+
+function Limitations({ items }: { items: string[] }) {
+  return items.length ? <details className={styles.limitations}><summary>Coverage and limitations ({items.length})</summary><ul>{items.map((item) => <li key={item}>{item.replaceAll("_", " ")}</li>)}</ul></details> : null;
+}
+
+function EmptyResult({ text }: { text: string }) {
+  return <div className={styles.emptyResult}>{text}</div>;
+}
