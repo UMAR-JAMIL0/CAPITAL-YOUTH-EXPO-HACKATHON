@@ -9,6 +9,8 @@ import { FEATURE_CATALOG, type FeatureSlug } from "../../lib/features/catalog.ts
 import ConsoleShell from "../console/ConsoleShell.tsx";
 import ActivityTimeline from "../console/ActivityTimeline.tsx";
 import CoordinationMap from "../investigation/CoordinationMap.tsx";
+import { EvidenceTimeline, type EvidenceEvent } from "../visualizations/AnimatedVisualization.tsx";
+import TrendsPanel from "./TrendsPanel.tsx";
 import styles from "./OverviewDashboard.module.css";
 
 type FeatureRow = Record<string, unknown>;
@@ -73,12 +75,6 @@ function featurePayload(report: ReportPayload | null, name: string): Record<stri
   return object(row?.visual_payload ?? row?.visualPayload);
 }
 
-function dateLabel(value: unknown): string {
-  if (typeof value !== "string") return "Time unavailable";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
 async function readJson<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -113,12 +109,7 @@ function savedPhase5(report: ReportPayload | null): Phase5Result | null {
 }
 
 function metricsFor(report: ReportPayload | null) {
-  if (!report) return [
-    { label: "Collection credits", value: "—", note: "Awaiting report", tone: "gold" },
-    { label: "Accounts sampled", value: "—", note: "Awaiting source data", tone: "sage" },
-    { label: "Features ready", value: "0 / 7", note: "No active report", tone: "gold" },
-    { label: "Media items", value: "—", note: "Awaiting post media", tone: "sage" },
-  ];
+  if (!report) return [];
   const completed = report.analysisResults.filter((row) => row.status === "completed").length;
   const sampled = asNumber(report.coverage.analyzedAccountCount) ?? report.accounts.length;
   return [
@@ -131,23 +122,43 @@ function metricsFor(report: ReportPayload | null) {
 
 function timelineFor(report: ReportPayload | null) {
   if (!report?.events?.length) return [];
-  const events = [...report.events].sort((left, right) => {
-    const a = new Date(String(left.created_at ?? left.createdAt ?? "")).getTime();
-    const b = new Date(String(right.created_at ?? right.createdAt ?? "")).getTime();
-    return a - b;
-  }).slice(-24);
-  return events.map((event, index) => {
+  const events = report.events
+    .filter((event) => {
+      const timestamp = event.created_at ?? event.createdAt;
+      return typeof timestamp === "string" && Number.isFinite(new Date(timestamp).getTime());
+    })
+    .sort((left, right) => new Date(String(left.created_at ?? left.createdAt)).getTime() - new Date(String(right.created_at ?? right.createdAt)).getTime())
+    .slice(-24);
+  return events.map((event) => {
     const eventType = String(event.event_type ?? event.eventType ?? "event");
     const timestamp = event.created_at ?? event.createdAt;
-    const date = typeof timestamp === "string" ? new Date(timestamp) : null;
     return {
-      time: date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "Event " + (index + 1),
+      time: new Date(String(timestamp)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
       values: {
         collection: eventType.startsWith("ingestion_") ? 1 : 0,
         analysis: eventType.startsWith("analysis_") || eventType.includes("claim") || eventType.includes("media") ? 1 : 0,
       },
     };
   });
+}
+
+function reportEventsFor(report: ReportPayload | null): EvidenceEvent[] {
+  if (!report?.events?.length) return [];
+  return [...report.events]
+    .sort((left, right) => new Date(String(left.created_at ?? left.createdAt ?? "")).getTime() - new Date(String(right.created_at ?? right.createdAt ?? "")).getTime())
+    .slice(-12)
+    .map((eventValue, index) => {
+      const event = object(eventValue);
+      const eventType = String(event.event_type ?? event.eventType ?? "report_event");
+      const payload = object(event.payload);
+      const limitations = Array.isArray(payload.limitations) ? payload.limitations.length : 0;
+      return {
+        id: String(event.id ?? eventType + "-" + index),
+        label: eventType.replaceAll("_", " "),
+        occurredAt: typeof (event.created_at ?? event.createdAt) === "string" ? String(event.created_at ?? event.createdAt) : null,
+        detail: limitations ? `${limitations} limitation(s) recorded` : "Recorded in this report.",
+      };
+    });
 }
 
 function statusFor(report: ReportPayload | null, slug: FeatureSlug): string {
@@ -169,7 +180,6 @@ export default function OverviewDashboard() {
   const [postUrl, setPostUrl] = useState("");
   const [report, setReport] = useState<ReportPayload | null>(null);
   const [history, setHistory] = useState<ReportHistorySummary[]>([]);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -189,6 +199,7 @@ export default function OverviewDashboard() {
   const refreshHistory = useCallback(async () => {
     const payload = await readJson<{ data: ReportHistorySummary[] } & ApiError>(await fetch("/api/reports?limit=12", { cache: "no-store" }));
     setHistory(payload.data);
+    return payload.data;
   }, []);
 
   useEffect(() => {
@@ -198,9 +209,9 @@ export default function OverviewDashboard() {
     }).catch(() => {
       if (!cancelled) setServiceReady(false);
     });
-    void refreshHistory().catch(() => undefined);
     const saved = readActiveReport();
     if (saved) {
+      void refreshHistory().catch(() => undefined);
       setPostUrl(saved.url);
       void loadReport(saved.reportId).catch(() => {
         if (!cancelled) {
@@ -210,6 +221,14 @@ export default function OverviewDashboard() {
           setNotice("The previous report is not available in this project. Start a new investigation.");
         }
       });
+    } else {
+      void refreshHistory().then((reports) => {
+        if (!cancelled && reports[0]) {
+          void loadReport(reports[0].id).catch(() => {
+            if (!cancelled) setNotice("The latest saved report could not be opened. Choose a report from the session archive.");
+          });
+        }
+      }).catch(() => undefined);
     }
     return () => { cancelled = true; };
   }, [loadReport, refreshHistory]);
@@ -255,19 +274,12 @@ export default function OverviewDashboard() {
     }
   }
 
-  async function openHistory() {
-    const next = !historyOpen;
-    setHistoryOpen(next);
-    if (next) await refreshHistory().catch((cause) => setError(cause instanceof Error ? cause.message : "report_history_failed"));
-  }
-
   async function selectHistory(item: ReportHistorySummary) {
     setBusy("history");
     setError(null);
     setNotice(null);
     try {
       await loadReport(item.id);
-      setHistoryOpen(false);
       setNotice("Saved report loaded. No provider request was made.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "report_load_failed");
@@ -279,12 +291,13 @@ export default function OverviewDashboard() {
   const metrics = useMemo(() => metricsFor(report), [report]);
   const events = useMemo(() => array(report?.events), [report]);
   const timeline = useMemo(() => timelineFor(report), [report]);
+  const visualEvents = useMemo(() => reportEventsFor(report), [report]);
   const coordination = phase5Result ?? savedPhase5(report);
   const accountRowCount = asNumber(report?.coverage.analyzedAccountCount) ?? report?.accounts.length ?? 0;
 
   return (
     <ConsoleShell
-      reportHistoryAction={<button className={styles.historyButton} type="button" onClick={() => void openHistory()} aria-expanded={historyOpen}>Report history</button>}
+      reportHistoryAction={<Link className={styles.historyButton} href="/reports">Report history</Link>}
     >
       <div className={styles.dashboard}>
         <section className={styles.hero} aria-labelledby="overview-title">
@@ -292,7 +305,7 @@ export default function OverviewDashboard() {
           <div className={styles.heroWash} aria-hidden="true" />
           <div className={styles.heroCopy}>
             <p className={styles.heroEyebrow}><span /> PUBLIC X INTELLIGENCE</p>
-            <h1 id="overview-title">Social Intelligence Overview</h1>
+            <h1 id="overview-title">BEWARE Intelligence</h1>
             <p className={styles.heroSubhead}>Investigate claims, trace narratives, and surface coordinated activity from public X data.</p>
             <form className={styles.investigationForm} onSubmit={(event) => void startInvestigation(event)}>
               <label className={styles.urlField}>
@@ -313,23 +326,25 @@ export default function OverviewDashboard() {
         {error && <div className={styles.alertError} role="alert">{cleanError(error)}</div>}
         {notice && <div className={styles.alertNotice} role="status">{notice}</div>}
 
-        <section className={styles.metricGrid} aria-label="Active report metrics">
+        {report && <section className={styles.metricGrid} aria-label="Active report metrics">
           {metrics.map((metric, index) => <article className={styles.metric + " " + (metric.tone === "gold" ? styles.metricGold : styles.metricSage)} key={metric.label} style={{ "--delay": index * 70 + "ms" } as React.CSSProperties}>
             <div className={styles.metricMark} aria-hidden="true">{String(index + 1).padStart(2, "0")}</div>
             <div className={styles.metricBody}><strong>{metric.value}</strong><span>{metric.label}</span><small>{metric.note}</small></div>
           </article>)}
-        </section>
+        </section>}
+
+        <TrendsPanel />
 
         <section className={styles.analysisGrid} aria-label="Current investigation evidence">
           <article className={styles.panel}>
             <header className={styles.panelHeader}>
               <div><span className={styles.panelIndex}>01</span><div><p>NETWORK INTELLIGENCE</p><h2>{report ? "Coordination map" : "Amplification network"}</h2></div></div>
-              {report && <Link className={styles.panelLink} href="/features/coordination">Open module <span aria-hidden="true">↗</span></Link>}
+              {report && <Link className={styles.panelLink} href="/network">Open module <span aria-hidden="true">↗</span></Link>}
             </header>
             <div className={styles.networkPanel}>
               {coordination ? <CoordinationMap graph={coordination.graph} narrativeStatus={coordination.narrative.status} postBoostStatus={coordination.postBoost.status} /> : <div className={styles.panelEmpty}>
                 <img src="/brand/globe-network.jpg" alt="" aria-hidden="true" />
-                <div><span className={styles.emptyEyebrow}>AWAITING A REPORT</span><strong>Sampled accounts appear here</strong><p>Submit a post URL, then inspect the Coordination module for relationships and evidence.</p><Link href="/features/coordination">Coordination module <span aria-hidden="true">↗</span></Link></div>
+                <div><span className={styles.emptyEyebrow}>AWAITING A REPORT</span><strong>Account relationships will appear here</strong><p>Submit a post URL to inspect returned amplification relationships.</p><Link href="/network">Network map <span aria-hidden="true">↗</span></Link></div>
               </div>}
             </div>
           </article>
@@ -339,14 +354,7 @@ export default function OverviewDashboard() {
               <div><span className={styles.panelIndex}>02</span><div><p>REPORT EVENTS</p><h2>{report ? "Investigation activity" : "Activity feed"}</h2></div></div>
               {report && <span className={styles.stateBadge + " " + (report.status === "completed" ? styles.stateReady : styles.statePartial)}>{report.status.replaceAll("_", " ")}</span>}
             </header>
-            {events.length ? <ol className={styles.eventList}>{events.slice(-8).reverse().map((eventValue, index) => {
-              const event = object(eventValue);
-              const type = String(event.event_type ?? event.eventType ?? "report_event");
-              const timestamp = event.created_at ?? event.createdAt;
-              const payload = object(event.payload);
-              const detail = Array.isArray(payload.limitations) ? payload.limitations.length + " limitation(s) recorded" : "Saved to this report";
-              return <li key={String(event.id ?? type + "-" + index)}><span className={styles.eventDot + (type.includes("partial") ? " " + styles.eventGold : "")} /><time>{dateLabel(timestamp)}</time><div><strong>{type.replaceAll("_", " ")}</strong><small>{detail}</small></div></li>;
-            })}</ol> : <div className={styles.feedEmpty}><span className={styles.emptyEyebrow}>NO EVENTS YET</span><p>Collection and feature activity will be recorded here with the active report.</p></div>}
+            <EvidenceTimeline title="Recorded report events" events={visualEvents} replayKey={report?.id + ":" + visualEvents.map((item) => item.id).join("|")} emptyMessage="No report events have been recorded yet." />
           </article>
         </section>
 
@@ -377,7 +385,7 @@ export default function OverviewDashboard() {
               <span className={styles.reportType}>{report.inputType} · {report.status.replaceAll("_", " ")}</span>
               <strong>{report.canonicalUrl}</strong>
               <dl><div><dt>Credits</dt><dd>{report.creditsUsed}</dd></div><div><dt>Sampled accounts</dt><dd>{accountRowCount}</dd></div><div><dt>Media</dt><dd>{report.media.length}</dd></div></dl>
-              <Link href="/features/claim-verification">Open report features <span aria-hidden="true">↗</span></Link>
+              <Link href="/claims">Open report features <span aria-hidden="true">↗</span></Link>
             </div> : <div className={styles.statusEmpty}><span className={styles.emptyEyebrow}>NO ACTIVE REPORT</span><p>Submit a public post or profile URL to begin a session-scoped investigation.</p></div>}
           </article>
         </section>
@@ -386,7 +394,13 @@ export default function OverviewDashboard() {
           <div className={styles.sectionHeading}><div><p className={styles.sectionEyebrow}>INVESTIGATION TOOLKIT</p><h2 id="feature-grid-title">Feature modules</h2></div><span>{FEATURE_CATALOG.length} modules</span></div>
           <div className={styles.featureGrid}>{FEATURE_CATALOG.map((feature, index) => {
             const details = FEATURE_DETAILS[feature.slug];
-            return <Link href={"/features/" + feature.slug} className={styles.featureCard} key={feature.slug} style={{ "--delay": index * 45 + "ms" } as React.CSSProperties}>
+            const featureHref = feature.slug === "claim-verification" ? "/claims"
+              : feature.slug === "account-behavior" ? "/accounts"
+                : feature.slug === "coordination" ? "/network"
+                  : feature.slug === "post-boost" ? "/trend-boost"
+                    : feature.slug === "narrative-evolution" ? "/narrative"
+                      : "/visual-forensics?tool=" + feature.slug;
+            return <Link href={featureHref} className={styles.featureCard} key={feature.slug} style={{ "--delay": index * 45 + "ms" } as React.CSSProperties}>
               <span className={styles.featureMark}>{details.mark}</span>
               <span className={styles.featurePhase}>{feature.phase}</span>
               <strong>{feature.title}</strong>
@@ -408,12 +422,6 @@ export default function OverviewDashboard() {
         </section>
       </div>
 
-      {historyOpen && <div className={styles.drawerBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
-        <aside className={styles.historyDrawer} aria-label="Saved reports">
-          <div className={styles.drawerHeader}><div><span className={styles.sectionEyebrow}>SESSION ARCHIVE</span><h2>Saved investigations</h2></div><button className={styles.closeButton} type="button" onClick={() => setHistoryOpen(false)} aria-label="Close saved reports">×</button></div>
-          {history.length ? <ul>{history.map((item) => <li key={item.id}><button type="button" onClick={() => void selectHistory(item)} disabled={busy !== null}><span>{item.inputType.toUpperCase()} · {item.status.replaceAll("_", " ")}</span><strong>{item.canonicalUrl}</strong><small>{item.creditsUsed} credits · {dateLabel(item.createdAt)}</small></button></li>)}</ul> : <p className={styles.historyEmpty}>No reports are saved in this browser session.</p>}
-        </aside>
-      </div>}
     </ConsoleShell>
   );
 }

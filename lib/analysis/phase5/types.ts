@@ -35,7 +35,7 @@ export type Phase5AnalysisInput = {
   endpointsAttempted?: string[];
   endpointsSucceeded?: string[];
   endpointsFailed?: string[];
-  provider?: "scrapebadger" | "fixture";
+  provider?: "scrapebadger";
   cacheKeys?: string[];
   creditsUsed?: number;
   capturedAt?: string;

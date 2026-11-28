@@ -1,0 +1,36 @@
+.panel { min-width: 0; border: 1px solid #cdd8cd; border-radius: 6px; padding: 18px; background: #f8f8f0; color: #24382c; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.eyebrow { margin: 0 0 4px; color: #6f806e; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.header h2 { margin: 0; color: #203d2d; font-size: 17px; }
+.refresh { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; border: 1px solid #839985; border-radius: 4px; padding: 0 10px; background: #244d39; color: #f9f6e9; font: inherit; font-size: 10px; font-weight: 730; cursor: pointer; }
+.refresh:disabled { cursor: wait; opacity: .65; }
+.refresh:focus-visible,.error button:focus-visible { outline: 3px solid #d1ad59; outline-offset: 2px; }
+.refresh > span { display: inline-block; font-size: 17px; line-height: 1; }
+.refreshing { animation: spin .8s linear infinite; }
+.meta { display: flex; flex-wrap: wrap; gap: 7px 15px; margin-top: 9px; color: #77847a; font-size: 9px; }
+.stale { color: #966f3f; font-weight: 700; }
+.topicList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin: 15px 0 0; padding: 0; list-style: none; }
+.topic { display: flex; min-width: 0; align-items: center; gap: 10px; border-top: 1px solid #e0e6dc; padding: 10px 1px; opacity: 0; animation: topicIn 420ms both cubic-bezier(.2,.7,.2,1); animation-delay: var(--delay, 0ms); }
+.orbit { display: grid; width: 25px; height: 25px; flex: 0 0 25px; place-items: center; border: 1px solid #bdd0bb; border-radius: 50%; background: #eef3e9; }
+.orbit i { width: 6px; height: 6px; border-radius: 50%; background: #628268; box-shadow: 0 0 0 4px #dfeadd; animation: pulse 1.9s ease-in-out infinite; }
+.topicText { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.topicText strong { overflow: hidden; color: #314b38; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.topicText small { overflow: hidden; color: #859087; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.topicMeta { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 2px; color: #a27d38; font-size: 10px; font-weight: 760; }
+.topicMeta small { color: #869087; font-size: 8px; font-weight: 500; }
+.state { display: flex; min-height: 100px; align-items: center; gap: 10px; color: #718075; font-size: 11px; }
+.loader { width: 15px; height: 15px; border: 2px solid #d2ddd0; border-top-color: #67866c; border-radius: 50%; animation: spin .8s linear infinite; }
+.empty { display: grid; min-height: 130px; justify-items: center; align-content: center; gap: 6px; padding: 14px; text-align: center; }
+.empty strong { color: #405746; font-size: 11px; }
+.empty p { max-width: 380px; margin: 0; color: #768278; font-size: 10px; line-height: 1.5; }
+.emptyVisual { position: relative; display: flex; width: 68px; height: 38px; align-items: center; justify-content: space-between; border-top: 1px solid #c6d5c2; }
+.emptyVisual i { display: block; width: 7px; height: 7px; border: 1px solid #9bb19b; border-radius: 50%; background: #f8f8f0; }
+.emptyVisual i:nth-child(2) { transform: translateY(-8px); }
+.error { margin: 12px 0 0; border-left: 2px solid #b36953; padding: 7px 9px; background: #fff1e9; color: #7a4034; font-size: 10px; }
+.error button { margin-left: 8px; border: 0; background: none; color: #704135; font: inherit; font-weight: 750; text-decoration: underline; cursor: pointer; }
+.disclaimer { margin: 12px 0 0; color: #889187; font-size: 9px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgb(137 167 133 / 14%); } }
+@keyframes topicIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 640px) { .topicList { grid-template-columns: 1fr; } .panel { padding: 14px; } .header { align-items: flex-start; flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { .refreshing,.orbit i,.loader,.topic { animation: none; opacity: 1; } }

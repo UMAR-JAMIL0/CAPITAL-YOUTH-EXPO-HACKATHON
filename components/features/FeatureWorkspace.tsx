@@ -10,6 +10,7 @@ import type { MediaAssessmentRun, MediaDescriptor } from "../../lib/contracts/me
 import type { NarrativeEvolutionResult } from "../../lib/contracts/narrative-evolution.ts";
 import type { Phase5Result } from "../../lib/contracts/phase5-coordination.ts";
 import CoordinationMap from "../investigation/CoordinationMap.tsx";
+import { EvidenceSourceFlow, EvidenceTimeline, SignalScoreVisualization, type EvidenceEvent, type EvidenceSignal, type EvidenceSource } from "../visualizations/AnimatedVisualization.tsx";
 import styles from "./FeatureWorkspace.module.css";
 
 type FeatureReport = {
@@ -35,6 +36,17 @@ type AccountResponse = {
   requestCount: number;
   fetchedAt: string;
   result: AccountBehaviorResult;
+};
+
+type AccountHistoryItem = {
+  cacheKey: string;
+  username: string;
+  sourceProvider: string;
+  assessmentResult: AccountBehaviorResult;
+  totalCreditsUsed: number;
+  requestCount: number;
+  fetchedAt: string;
+  expiresAt: string;
 };
 
 type NarrativeResponse = {
@@ -90,6 +102,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const isAccount = feature.mode === "account";
   const [postUrl, setPostUrl] = useState("");
   const [accountName, setAccountName] = useState("");
+  const [accountHistory, setAccountHistory] = useState<AccountHistoryItem[]>([]);
   const [activeReport, setActiveReport] = useState<ActiveReport | null>(null);
   const [report, setReport] = useState<FeatureReport | null>(null);
   const [result, setResult] = useState<unknown>(null);
@@ -127,6 +140,11 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       void fetch("/api/health", { cache: "no-store" }).then((response) => {
         if (!response.ok) setStorageUnavailable(true);
       }).catch(() => setStorageUnavailable(true));
+    } else {
+      void fetch("/api/accounts/history?limit=20", { cache: "no-store" })
+        .then((response) => requestJson<{ data?: AccountHistoryItem[] } & ApiError>(response))
+        .then((payload) => setAccountHistory(Array.isArray(payload.data) ? payload.data : []))
+        .catch(() => setNotice("Saved account history is temporarily unavailable."));
     }
   }, [isAccount]);
 
@@ -142,6 +160,11 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     rememberActiveReport({ reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType });
     setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
     return loaded;
+  }
+
+  async function refreshAccountHistory(): Promise<void> {
+    const payload = await requestJson<{ data?: AccountHistoryItem[] } & ApiError>(await fetch("/api/accounts/history?limit=20", { cache: "no-store" }));
+    setAccountHistory(Array.isArray(payload.data) ? payload.data : []);
   }
 
   async function prepareReport(event?: FormEvent<HTMLFormElement>) {
@@ -252,11 +275,26 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       setNotice(payload.source === "cache" || payload.source === "local_cache"
         ? "Saved account assessment loaded. No new provider request was made."
         : `Account assessment complete. ScrapeBadger reported ${payload.totalCreditsUsed} credits across ${payload.requestCount} requests.`);
+      void refreshAccountHistory().catch(() => undefined);
     } catch (cause) {
       setError(normalizeFeatureError(cause instanceof Error ? cause.message : "account_analysis_failed"));
     } finally {
       setBusy(null);
     }
+  }
+
+  function openSavedAccount(item: AccountHistoryItem) {
+    setAccountName(item.username);
+    setResult({
+      source: "session_history",
+      username: item.username,
+      totalCreditsUsed: item.totalCreditsUsed,
+      requestCount: item.requestCount,
+      fetchedAt: item.fetchedAt,
+      result: item.assessmentResult,
+    } satisfies AccountResponse);
+    setError(null);
+    setNotice("Saved account assessment loaded. No provider request was made.");
   }
 
   async function searchClaimEvidence(claimId: string, query: string) {
@@ -324,6 +362,15 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
             <button className={styles.secondaryButton} type="button" disabled={!accountName.trim() || busy !== null} onClick={() => void runAccountCheck(true)}>{busy === "account-refresh" ? <><span className={styles.spinner} /> Refreshing</> : "Refresh from source"}</button>
           </form>
           <p className={styles.costNote}>Cache-first check. A cache miss may use one profile request and one recent-post request (up to 10 posts); refresh bypasses saved account results.</p>
+          <section className={styles.accountHistory} aria-labelledby="account-history-title">
+            <div className={styles.accountHistoryHeading}><h3 id="account-history-title">Saved account checks</h3><span>This session</span></div>
+            {accountHistory.length ? <ul>{accountHistory.map((item) => <li key={item.cacheKey}>
+              <button type="button" onClick={() => openSavedAccount(item)}>
+                <strong>@{item.username}</strong>
+                <span>{date(item.fetchedAt)} · {item.totalCreditsUsed} credits used when collected</span>
+              </button>
+            </li>)}</ul> : <p>No account checks are saved in this browser session.</p>}
+          </section>
         </section>
       ) : (
         <>
@@ -412,10 +459,18 @@ function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim
   const [relations, setRelations] = useState<Record<string, ClaimEvidence["relation"]>>({});
   const searchBusy = busy === `search:${claim.id}`;
   const reviewBusy = busy === `review:${claim.id}`;
+  const sources: EvidenceSource[] = evidence.map((item) => ({
+    id: item.id,
+    label: item.title ?? item.relation,
+    url: item.url,
+    publisher: item.publisher ?? item.domain,
+    faviconUrl: "/api/favicons?domain=" + encodeURIComponent(item.domain),
+  }));
   return <article className={styles.resultItem}>
     <div className={styles.itemTop}><span className={styles.status}>{string(claim.status)}</span><span>Confidence {score(claim.confidence, true)}</span></div>
     <h3>{claim.text}</h3><p>{claim.explanation}</p>
     {claim.checkability === "checkable" && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={500} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
+    <EvidenceSourceFlow title="Cited evidence" sources={sources} replayKey={claim.id + ":" + evidence.map((item) => item.id + item.relation).join("|")} emptyMessage="No sources have been retrieved for this claim yet." />
     {evidence.map((item) => <div className={styles.evidenceSource} key={item.id}><a className={styles.sourceLink} href={item.url} target="_blank" rel="noreferrer"><strong>{item.publisher ?? item.domain}</strong><span>{item.title ?? item.relation}</span><small>{item.excerpt}</small></a><label><span>Evidence relation</span><select value={relations[item.id] ?? item.relation} onChange={(event) => setRelations((current) => ({ ...current, [item.id]: event.target.value as ClaimEvidence["relation"] }))}><option value="supports">Supports</option><option value="contradicts">Contradicts</option><option value="context">Context</option><option value="not_relevant">Not relevant</option></select></label></div>)}
     {evidence.length > 0 && <button className={styles.reviewButton} type="button" disabled={busy !== null} onClick={() => onReview(claim.id, evidence.map((item) => ({ evidenceId: item.id, relation: relations[item.id] ?? item.relation })))}>{reviewBusy ? "Saving review" : "Save evidence review"}</button>}
     {claim.limitations.length > 0 && <small className={styles.claimLimit}>{claim.limitations.join(" · ")}</small>}
@@ -425,10 +480,16 @@ function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim
 function NarrativeResults({ value }: { value: unknown }) {
   const response = record(value) as unknown as NarrativeResponse;
   const result = response.result;
+  const events: EvidenceEvent[] = (result?.milestones ?? []).map((item) => ({
+    id: item.id,
+    label: item.title,
+    occurredAt: item.observedAt,
+    detail: item.description + (item.sourceDomains.length ? " Observed domains: " + item.sourceDomains.join(", ") : ""),
+  }));
   return <section className={styles.results}>
     <ResultHeader label="Narrative evolution" status={result?.status} detail={`${result?.sample?.tweetCount ?? 0} posts · ${result?.sample?.authorCount ?? 0} accounts · ${result?.sample?.snapshotCount ?? 0} snapshots`} />
     <p className={styles.windowLine}>Observed window: {date(result?.window?.start)} to {date(result?.window?.end)} · Source: {response.source}</p>
-    {result?.milestones?.length ? <div className={styles.timeline}>{result.milestones.map((item) => <article className={styles.timelineItem} key={item.id}><time>{date(item.observedAt)}</time><div><h3>{item.title}</h3><p>{item.description}</p>{item.sourceDomains.length > 0 && <small>{item.sourceDomains.join(" · ")}</small>}</div></article>)}</div> : <EmptyResult text="No narrative milestones are available in the observed snapshots." />}
+    <EvidenceTimeline title="Observed narrative milestones" events={events} replayKey={result?.queryDefinitions.map((query) => query.snapshotId).join(":")} emptyMessage="No dated narrative milestones are available in the observed snapshots." />
     {result?.topics?.length > 0 && <div className={styles.topicList}>{result.topics.map((topic) => <article className={styles.topicItem} key={topic.id}><div><strong>{topic.label}</strong><small>{topic.terms.join(" · ")}</small></div><span>{topic.tweetCount} posts<br />{topic.authorCount} accounts</span></article>)}</div>}
     <UsageLine text={`${response.providerUsage?.requestCount ?? 0} refresh requests · ${response.providerUsage?.creditsUsed ?? 0} reported credits · ${response.providerUsage?.cacheHits ?? 0} cache hits`} />
     <Limitations items={result?.limitations ?? []} />
@@ -438,10 +499,19 @@ function NarrativeResults({ value }: { value: unknown }) {
 function AccountResults({ value }: { value: unknown }) {
   const response = record(value) as unknown as AccountResponse;
   const result = response.result;
+  const assessment = result?.assessments?.[0];
+  const signals: EvidenceSignal[] = (assessment?.signals ?? []).map((signal) => ({
+    id: signal.code,
+    label: signal.title,
+    value: Math.round(signal.strength * 100),
+    description: signal.explanation,
+    direction: signal.direction === "raises" ? "concerning" : signal.direction === "lowers" ? "supporting" : "context",
+  }));
   return <section className={styles.results}>
     <ResultHeader label={`@${response.username ?? "account"}`} status={result?.aggregate?.status} detail={`${response.source} · ${response.totalCreditsUsed} credits · ${response.requestCount} requests`} />
     <p className={styles.summary}>{result?.aggregate?.summary}</p>
-    <div className={styles.metricStrip}><Metric label="Automation likelihood" value={result?.assessments?.[0]?.label ?? "unclear"} /><Metric label="Score" value={score(result?.assessments?.[0]?.score)} /><Metric label="Confidence" value={score(result?.assessments?.[0]?.confidence, true)} /><Metric label="Recent posts" value={result?.assessments?.[0]?.dataCoverage?.activityPosts ?? 0} /></div>
+    <SignalScoreVisualization title="Account behavior signals" label="Automation likelihood" score={assessment?.score ?? null} status={assessment?.label} signals={signals} replayKey={response.fetchedAt} emptyMessage="The available profile and activity sample does not support a score." />
+    <div className={styles.metricStrip}><Metric label="Likelihood label" value={assessment?.label ?? "unclear"} /><Metric label="Confidence" value={assessment ? score(assessment.confidence, true) : "—"} /><Metric label="Recent posts" value={assessment?.dataCoverage?.activityPosts ?? "—"} /><Metric label="Observed signal groups" value={assessment?.dataCoverage?.observedCategories ?? "—"} /></div>
     {(result?.assessments?.[0]?.signals ?? []).map((signal) => <article className={styles.signalItem} key={signal.code}><span className={`${styles.signalDot} ${signal.direction === "raises" ? styles.signalWarm : signal.direction === "lowers" ? styles.signalCool : ""}`} /><div><strong>{signal.title}</strong><p>{signal.explanation}</p><small>{signal.category} · {signal.direction} · {signal.observed ? "observed" : "not observed"}</small></div></article>)}
     <Limitations items={result?.assessments?.[0]?.limitations ?? result?.limitations ?? []} />
   </section>;
@@ -450,9 +520,17 @@ function AccountResults({ value }: { value: unknown }) {
 function CoordinationResults({ value }: { value: unknown }) {
   const result = record(value) as unknown as Phase5Result;
   const narrative = result.narrative;
+  const signals: EvidenceSignal[] = narrative.evidence.map((item) => ({
+    id: item.code,
+    label: item.title,
+    value: Math.round(item.strength * 100),
+    description: item.explanation,
+    direction: item.direction === "supports_broad_trend" ? "supporting" : item.direction === "supports_coordination" ? "concerning" : "context",
+  }));
   return <section className={styles.results}>
     <ResultHeader label="Coordination vs. broad trend" status={narrative.status} detail={`${narrative.sample.tweetCount} posts · ${narrative.sample.uniqueAuthorCount} authors · confidence ${score(narrative.confidence, true)}`} />
     <div className={styles.metricStrip}><Metric label="Broad trend signals" value={score(narrative.broadTrendScore)} /><Metric label="Coordinated amplification" value={score(narrative.coordinatedAmplificationScore)} /><Metric label="Network accounts" value={result.graph.nodes.length} /><Metric label="Evidence links" value={result.graph.edges.length} /></div>
+    <SignalScoreVisualization title="Observed coordination signals" label="Coordination score" score={narrative.coordinatedAmplificationScore} status={narrative.status} signals={signals} replayKey={result.source.capturedAt} emptyMessage="No coordination score or evidence signals are available for this sample." />
     <div className={styles.coordinationMap}><CoordinationMap graph={result.graph} narrativeStatus={narrative.status} postBoostStatus={result.postBoost.status} /></div>
     <div className={styles.resultList}>{result.graph.clusters.slice(0, 8).map((cluster) => <article className={styles.resultItem} key={cluster.id}><div className={styles.itemTop}><strong>Cluster · {cluster.memberAccountIds.length} accounts</strong><span>Score {score(cluster.score)} · density {score(cluster.density, true)}</span></div><p>{cluster.summary}</p><EvidenceList items={cluster.signals} /></article>)}</div>
     <Limitations items={result.limitations} />
@@ -462,11 +540,19 @@ function CoordinationResults({ value }: { value: unknown }) {
 function BoostResults({ value }: { value: unknown }) {
   const result = record(value) as unknown as Phase5Result;
   const assessment = result.postBoost;
-  const factors = Object.entries(assessment.factorScores).filter((entry): entry is [string, number] => typeof entry[1] === "number");
+  const signals: EvidenceSignal[] = Object.entries(assessment.factorScores).map(([label, value]) => ({
+    id: label,
+    label: label.replaceAll(/([A-Z])/g, " $1").replaceAll("_", " "),
+    value,
+    description: value === null ? "Not available in this sample." : undefined,
+    direction: label === "independentResponses" ? "supporting" : "context",
+  }));
+  const evidenceSignals: EvidenceSignal[] = assessment.evidence.map((item) => ({ id: item.code, label: item.title, value: Math.round(item.strength * 100), description: item.explanation, direction: item.direction === "supports_boost" ? "concerning" : "context" }));
   return <section className={styles.results}>
     <ResultHeader label="Post boost assessment" status={assessment.status} detail={`Overall score ${score(assessment.score)} · confidence ${score(assessment.confidence, true)}`} />
-    <div className={styles.factorList}>{factors.length ? factors.map(([label, value]) => <div className={styles.factor} key={label}><div><span>{label.replaceAll(/([A-Z])/g, " $1").replaceAll("_", " ")}</span><strong>{score(value)}</strong></div><div className={styles.track}><span style={{ width: `${value}%` }} /></div></div>) : <EmptyResult text="No factor scores are available for this sample." />}</div>
+    <SignalScoreVisualization title="Post boost factors" label="Boost signal score" score={assessment.score} status={assessment.status} signals={signals} replayKey={result.source.capturedAt} emptyMessage="No factor scores are available for this sample." />
     <div className={styles.metricStrip}><Metric label="Participant surfaces" value={Object.values(assessment.observed.participantCounts).reduce((sum, item) => sum + item, 0)} /><Metric label="Metric snapshots" value={assessment.observed.snapshotCount} /><Metric label="Velocity data" value={assessment.observed.velocityAvailable ? "Available" : "Unavailable"} /></div>
+    <SignalScoreVisualization title="Evidence behind the assessment" label="Observed signal strength" score={null} signals={evidenceSignals} replayKey={result.source.capturedAt} emptyMessage="No explanatory evidence signals were returned." />
     <EvidenceList items={assessment.evidence} />
     <Limitations items={assessment.limitations} />
   </section>;
@@ -475,9 +561,14 @@ function BoostResults({ value }: { value: unknown }) {
 function DeepfakeResults({ value }: { value: unknown }) {
   const run = record(value) as unknown as MediaAssessmentRun;
   const assessment = run.deepfake;
+  const signals: EvidenceSignal[] = [
+    { id: "deepfake", label: "Deepfake model", value: assessment.models.deepfake.score === null ? null : assessment.models.deepfake.score * 100, description: assessment.models.deepfake.status.replaceAll("_", " "), direction: "context" },
+    { id: "ai-generated", label: "AI-generated model", value: assessment.models.aiGenerated.score === null ? null : assessment.models.aiGenerated.score * 100, description: assessment.models.aiGenerated.status.replaceAll("_", " "), direction: "context" },
+  ];
   return <section className={styles.results}>
     <ResultHeader label={`Photo ${assessment.mediaIndex + 1} · manipulation signals`} status={assessment.status} detail={`Provider ${assessment.provider ?? "unavailable"} · ${assessment.operations ?? "unknown"} operations · ${assessment.cacheHit ? "cached" : "fresh"}`} />
-    <div className={styles.metricStrip}><Metric label="Deepfake signal" value={score(assessment.models.deepfake.score, true)} /><Metric label="AI-generated signal" value={score(assessment.models.aiGenerated.score, true)} /><Metric label="Model set" value={assessment.modelSet.join(" · ")} /><Metric label="Image type" value={run.processing.mimeType ?? "unknown"} /></div>
+    <SignalScoreVisualization title="Media model outputs" label="Deepfake signal" score={assessment.models.deepfake.score === null ? null : assessment.models.deepfake.score * 100} status={assessment.status} signals={signals} replayKey={assessment.fetchedAt ?? assessment.mediaKey ?? assessment.mediaIndex} emptyMessage="The selected image has no available model scores." />
+    <div className={styles.metricStrip}><Metric label="Model set" value={assessment.modelSet.length ? assessment.modelSet.join(" · ") : "—"} /><Metric label="Image type" value={run.processing.mimeType ?? "unknown"} /><Metric label="Operations" value={assessment.operations ?? "Not reported"} /><Metric label="Cache" value={assessment.cacheHit ? "Hit" : "Miss"} /></div>
     <Limitations items={assessment.limitations} />
   </section>;
 }
@@ -485,9 +576,17 @@ function DeepfakeResults({ value }: { value: unknown }) {
 function ImageReuseResults({ value }: { value: unknown }) {
   const run = record(value) as unknown as MediaAssessmentRun;
   const assessment = run.imageReuse;
+  const sources: EvidenceSource[] = assessment.matches.map((match) => ({
+    id: match.id,
+    label: match.title ?? match.domain,
+    url: match.pageUrl,
+    publisher: match.domain,
+    faviconUrl: "/api/favicons?domain=" + encodeURIComponent(match.domain),
+  }));
   return <section className={styles.results}>
     <ResultHeader label={`Photo ${assessment.mediaIndex + 1} · reverse image search`} status={assessment.status} detail={`${assessment.searches ?? 0} searches · ${assessment.matches.length} matches · ${assessment.cacheHit ? "cached" : "fresh"}`} />
     <p className={styles.summary}>{assessment.coverageNote}</p>
+    <EvidenceSourceFlow title="Indexed source matches" description="Each step links to a returned source page." sources={sources} replayKey={assessment.fetchedAt ?? assessment.searchId ?? assessment.mediaIndex} emptyMessage="No indexed source pages were returned." />
     {assessment.matches.length ? <div className={styles.resultList}>{assessment.matches.map((match) => <article className={styles.matchItem} key={match.id}>
       {match.thumbnailUrl && <img src={match.thumbnailUrl} alt="Matched image thumbnail" />}
       <div><span className={styles.matchDomain}>{match.domain} · {match.matchKind.replaceAll("_", " ")}</span><a href={match.pageUrl} target="_blank" rel="noreferrer"><strong>{match.title ?? match.domain}</strong></a><small>{match.source ?? "Source unavailable"} · {match.providerDateLabel ?? "Date not provided"}</small></div>

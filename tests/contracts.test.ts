@@ -51,11 +51,11 @@ const tweet = {
 };
 
 const sourceMeta = {
-  source: "fixture" as const,
+  source: "scrapebadger" as const,
   contractVersion: 1 as const,
-  canonicalRequest: "fixture:tweet-1",
+  canonicalRequest: "https://x.com/example/status/1",
   fetchedAt: "2024-01-01T00:00:00.000Z",
-  cacheKey: "fixture:tweet-1",
+  cacheKey: "scrapebadger:v1:post-detail:1",
   creditsUsed: null,
   rateLimit: null,
   limitations: [],

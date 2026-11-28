@@ -219,19 +219,47 @@ export async function getAccountAnalysisCache(
 }
 
 export async function listAccountAnalysisHistory(
+  sessionId: string,
   username?: string,
   limit = 20,
 ): Promise<AccountAnalysisCacheRecord[]> {
   const db = getSupabaseAdmin();
-  let query = db
+  const boundedLimit = Math.max(1, Math.min(Number.isFinite(limit) ? Math.trunc(limit) : 20, 100));
+  const { data: historyRows, error: historyError } = await db
+    .from("account_analysis_session_history")
+    .select("cache_key,checked_at")
+    .eq("session_id", sessionId)
+    .order("checked_at", { ascending: false })
+    .limit(boundedLimit);
+  if (historyError) throw repositoryError("account_history_read_failed", historyError);
+  const links = (historyRows ?? []) as Array<{ cache_key: string; checked_at: string }>;
+  if (!links.length) return [];
+
+  const keys = links.map((link) => link.cache_key);
+  const { data: cacheRows, error: cacheError } = await db
     .from("account_analysis_cache")
     .select("*")
+    .in("cache_key", keys)
     .order("fetched_at", { ascending: false })
-    .limit(Math.max(1, Math.min(limit, 100)));
+    .limit(boundedLimit);
+  if (cacheError) throw repositoryError("account_history_read_failed", cacheError);
+  const byKey = new Map((cacheRows ?? []).map((row) => [String(row.cache_key), mapAccountCacheRow(row as Record<string, unknown>)]));
+  const search = username?.trim().toLowerCase();
+  return links.flatMap((link) => {
+    const record = byKey.get(link.cache_key);
+    if (!record || (search && !record.username.toLowerCase().includes(search))) return [];
+    return [record];
+  });
+}
 
-  if (username?.trim()) query = query.ilike("username", username.trim());
-  const { data, error } = await query;
-  if (error) throw repositoryError("account_history_read_failed", error);
-  return (data ?? []).map((row) => mapAccountCacheRow(row as Record<string, unknown>));
+export async function recordAccountAnalysisHistory(
+  sessionId: string,
+  cacheKey: string,
+  checkedAt = new Date().toISOString(),
+): Promise<void> {
+  const { error } = await getSupabaseAdmin()
+    .from("account_analysis_session_history")
+    .upsert({ session_id: sessionId, cache_key: cacheKey, checked_at: checkedAt }, { onConflict: "session_id,cache_key" });
+  if (error) throw repositoryError("account_history_write_failed", error);
 }
 

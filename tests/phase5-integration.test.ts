@@ -43,7 +43,7 @@ describe("Phase 5 integration", () => {
     state.updates.length = 0;
     state.cached = {
       normalizedResult: {
-        sourceMeta: { source: "fixture", contractVersion: 1, canonicalRequest: "fixture:123", fetchedAt: "2026-01-01T00:00:00.000Z", cacheKey: "scrapebadger:v1:normalized-post:123", creditsUsed: null, rateLimit: null, limitations: [] },
+        sourceMeta: { source: "scrapebadger", contractVersion: 1, canonicalRequest: "https://x.com/example/status/123", fetchedAt: "2026-01-01T00:00:00.000Z", cacheKey: "scrapebadger:v1:normalized-post:123", creditsUsed: null, rateLimit: null, limitations: [] },
         coverage: { post: true, author: true, media: false, retweeters: false, relatedTweets: false, profileTweets: false, analyzedAccountCount: 1, analyzedRelatedTweetCount: 0 },
         post, retweeters: [], relatedTweets: [], limitations: [],
       },

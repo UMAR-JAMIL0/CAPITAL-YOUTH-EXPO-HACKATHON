@@ -145,7 +145,7 @@ export const phase5CoverageSchema = z.object({
 });
 
 export const phase5SourceSchema = z.object({
-  provider: z.enum(["scrapebadger", "fixture"]),
+  provider: z.literal("scrapebadger"),
   cacheKeys: z.array(z.string()),
   creditsUsed: z.number().int().nonnegative(),
   capturedAt: z.string().datetime(),

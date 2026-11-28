@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const sourceKindSchema = z.enum(["scrapebadger", "fixture"]);
+export const sourceKindSchema = z.literal("scrapebadger");
 export const rateLimitSchema = z.object({
   limit: z.number().int().nonnegative().nullable(),
   remaining: z.number().int().nonnegative().nullable(),

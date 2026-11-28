@@ -2,8 +2,15 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "X Integrity | Social Intelligence Console",
-  description: "Investigate public X posts with evidence-backed claim, narrative, account, coordination, and media analysis.",
+  title: {
+    default: "BEWARE | See the Patterns. Expose the Manipulation.",
+    template: "%s | BEWARE",
+  },
+  description: "Investigate public X posts with evidence-backed claim, narrative, account, network, and media analysis.",
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

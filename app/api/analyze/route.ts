@@ -3,7 +3,6 @@ import { z } from "zod";
 import { runIngestion } from "../../../lib/ingestion/orchestrator.ts";
 import { ScrapeBadgerClient } from "../../../lib/scrapebadger.ts";
 import { getServerEnv } from "../../../lib/server/env.ts";
-import { createFixtureSource } from "../../../lib/server/fixture-source.ts";
 import type { ScrapeBadgerSourceClient } from "../../../lib/server/scrapebadger-source.ts";
 import {
   ANALYSIS_SESSION_COOKIE,
@@ -124,8 +123,7 @@ export async function POST(request: Request): Promise<Response> {
     const result = await runIngestion({
       sessionId: session.sessionId,
       url: input.data.url,
-      source: env.INGESTION_MODE === "fixture" ? createFixtureSource() : createLiveSource(),
-      useFixtures: env.INGESTION_MODE === "fixture",
+      source: createLiveSource(),
     });
     const statusCode = result.status === "failed" ? 503 : 200;
     return applySessionCookie(NextResponse.json(result, { status: statusCode }), session);

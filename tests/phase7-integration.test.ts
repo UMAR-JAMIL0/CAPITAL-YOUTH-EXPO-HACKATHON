@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({
   report: {
     id: "00000000-0000-4000-8000-000000000001",
     inputType: "post" as const,
-    sourceMeta: { cacheKey: "fixture:post" },
+    sourceMeta: { cacheKey: "test:post" },
     analysisResults: [] as unknown[],
   },
   writes: [] as Array<{ feature: string; input: any }>,

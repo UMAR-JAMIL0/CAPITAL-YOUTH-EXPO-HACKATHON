@@ -1,0 +1,10 @@
+.workspace { width: min(calc(100% - 48px), 1080px); margin: 0 auto; padding: 30px 0 64px; }
+.heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; border-bottom: 1px solid #ccd7cc; padding-bottom: 14px; }
+.eyebrow { margin: 0 0 5px; color: #667b6c; font-size: 10px; font-weight: 760; letter-spacing: .12em; }
+.heading h1 { margin: 0; color: #193a2d; font-size: 25px; }
+.tabs { display: flex; gap: 3px; border-bottom: 1px solid #9daf9d; }
+.tabs button { min-height: 38px; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; background: transparent; color: #586c60; font: inherit; font-size: 12px; cursor: pointer; }
+.tabs button:hover { color: #173a2b; }
+.tabs button:focus-visible { outline: 2px solid #b58d43; outline-offset: 2px; }
+.tabs .active { border-bottom-color: #b58d43; color: #173a2b; font-weight: 740; }
+@media (max-width: 720px) { .workspace { width: min(calc(100% - 28px), 620px); padding-top: 22px; } .heading { align-items: stretch; flex-direction: column; } .tabs { overflow-x: auto; } .tabs button { flex: 0 0 auto; } }

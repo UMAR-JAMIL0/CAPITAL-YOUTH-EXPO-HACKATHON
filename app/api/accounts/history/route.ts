@@ -1,39 +1,56 @@
 import { NextResponse } from "next/server";
 import { listAccountAnalysisHistory } from "../../../../lib/repositories/account-analysis-cache.ts";
-import { listLocalAccountCache } from "../../../../lib/server/local-account-cache.ts";
+import { listLocalAccountCacheForSession } from "../../../../lib/server/local-account-cache.ts";
+import { readSessionIdFromCookieHeader } from "../../../../lib/server/session.ts";
 
 export const dynamic = "force-dynamic";
 
+const headers = { "Cache-Control": "private, no-store" };
+
+function summary(item: {
+  cacheKey: string;
+  providerAccountId?: string | null;
+  username: string;
+  sourceProvider?: string;
+  assessmentResult: unknown;
+  sourceMeta?: Record<string, unknown>;
+  totalCreditsUsed: number;
+  requestCount: number;
+  fetchedAt: string;
+  expiresAt: string;
+}) {
+  return {
+    cacheKey: item.cacheKey,
+    providerAccountId: item.providerAccountId ?? null,
+    username: item.username,
+    sourceProvider: item.sourceProvider ?? "scrapebadger",
+    assessmentResult: item.assessmentResult,
+    sourceMeta: item.sourceMeta ?? {},
+    totalCreditsUsed: item.totalCreditsUsed,
+    requestCount: item.requestCount,
+    fetchedAt: item.fetchedAt,
+    expiresAt: item.expiresAt,
+  };
+}
+
 export async function GET(request: Request): Promise<Response> {
+  const sessionId = readSessionIdFromCookieHeader(request.headers.get("cookie"));
+  if (!sessionId) return NextResponse.json({ data: [] }, { headers });
+
   const url = new URL(request.url);
   const username = url.searchParams.get("username") ?? undefined;
   const rawLimit = Number(url.searchParams.get("limit") ?? "20");
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(Math.trunc(rawLimit), 100)) : 20;
 
   try {
-    const local = await listLocalAccountCache(username, limit);
-    if (local.length) return NextResponse.json({ data: local, source: "local_cache" });
-    const history = await listAccountAnalysisHistory(username, limit);
-    return NextResponse.json({
-      data: history.map((item) => ({
-        cacheKey: item.cacheKey,
-        providerAccountId: item.providerAccountId,
-        username: item.username,
-        sourceProvider: item.sourceProvider,
-        assessmentResult: item.assessmentResult,
-        sourceMeta: item.sourceMeta,
-        totalCreditsUsed: item.totalCreditsUsed,
-        requestCount: item.requestCount,
-        fetchedAt: item.fetchedAt,
-        expiresAt: item.expiresAt,
-      })),
-    });
+    const history = await listAccountAnalysisHistory(sessionId, username, limit);
+    return NextResponse.json({ data: history.map(summary), source: "session_history" }, { headers });
   } catch {
     try {
-      return NextResponse.json({ data: await listLocalAccountCache(username, limit), source: "local_cache" });
+      const local = await listLocalAccountCacheForSession(sessionId, username, limit);
+      return NextResponse.json({ data: local.map(summary), source: "local_session_history" }, { headers });
     } catch {
-      return NextResponse.json({ error: "account_history_read_failed" }, { status: 503 });
+      return NextResponse.json({ error: "account_history_read_failed" }, { status: 503, headers });
     }
   }
 }
-

@@ -29,7 +29,7 @@ export type IngestionSummary = {
   failedOperations: IngestionFailure[];
 };
 
-export type IngestionSource = ScrapeBadgerSourceClient & { mapSource?: "scrapebadger" | "fixture"; getPaidCallCount?: () => number };
+export type IngestionSource = ScrapeBadgerSourceClient & { getPaidCallCount?: () => number };
 export type IngestionCache = {
   getFreshSourceCache: (key: string) => Promise<CachedSource | null>;
   putSourceCache: (input: SourceCacheInput) => Promise<void>;
@@ -48,7 +48,6 @@ export type RunIngestionInput = {
   url: string;
   source?: IngestionSource;
   cache?: IngestionCache;
-  useFixtures?: boolean;
   retweeterCursor?: string;
   latestTweetsCursor?: string;
   searchCursor?: string;
@@ -67,9 +66,8 @@ function phrase(text: string): string | null {
   const value = text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
   return value.length >= 3 ? value.slice(0, 256) : null;
 }
-function sourceType(source: IngestionSource, fixture?: boolean): "scrapebadger" | "fixture" { return source.mapSource ?? (fixture ? "fixture" : "scrapebadger"); }
 function normalizedKey(parsed: ParsedSocialUrl, input: RunIngestionInput): string {
-  return sourceCacheKey({ operation: parsed.inputType === "post" ? "normalized-post" : "normalized-profile", identifier: parsed.inputType === "post" ? parsed.tweetId : parsed.username, params: { retweeterCursor: input.retweeterCursor, latestTweetsCursor: input.latestTweetsCursor, searchCursor: input.searchCursor, searchCount: input.searchCount, retweeterMaxItems: input.retweeterMaxItems, latestTweetsMaxItems: input.latestTweetsMaxItems, fixture: input.useFixtures ?? false } });
+  return sourceCacheKey({ operation: parsed.inputType === "post" ? "normalized-post" : "normalized-profile", identifier: parsed.inputType === "post" ? parsed.tweetId : parsed.username, params: { retweeterCursor: input.retweeterCursor, latestTweetsCursor: input.latestTweetsCursor, searchCursor: input.searchCursor, searchCount: input.searchCount, retweeterMaxItems: input.retweeterMaxItems, latestTweetsMaxItems: input.latestTweetsMaxItems } });
 }
 
 export async function runIngestion(input: RunIngestionInput): Promise<IngestionSummary> {
@@ -83,7 +81,7 @@ export async function runIngestion(input: RunIngestionInput): Promise<IngestionS
   const updateReport = input.dependencies?.updateReport ?? updateReportIngestion;
   const now = input.dependencies?.now ?? (() => new Date());
   const cacheKey = normalizedKey(parsed, input);
-  const report = await createReport({ sessionId: input.sessionId, inputUrl: parsed.submittedUrl, canonicalUrl: parsed.canonicalUrl, inputType: parsed.inputType, configSnapshot: { contractVersion: 1, ingestionMode: input.useFixtures ? "fixture" : "live", cacheKey } });
+  const report = await createReport({ sessionId: input.sessionId, inputUrl: parsed.submittedUrl, canonicalUrl: parsed.canonicalUrl, inputType: parsed.inputType, configSnapshot: { contractVersion: 1, provider: "scrapebadger", cacheKey } });
   await createPlaceholders(report.id);
   await appendEvent(report.id, input.sessionId, { eventType: "ingestion_started", payload: { inputType: parsed.inputType } });
   const cached = await cache.getFreshSourceCache(cacheKey);
@@ -108,7 +106,7 @@ export async function runIngestion(input: RunIngestionInput): Promise<IngestionS
     let detail;
     try { detail = await source.getTweetDetail(parsed.tweetId); completedOperations.push("tweet_detail"); }
     catch (error) { const failure = providerFailure(error, "tweet_detail"); failedOperations.push(failure); throw Object.assign(new Error("tweet_detail_failed"), { ingestion: { failedOperations } }); }
-    let post = mapTweetDetailResponse(detail.data, detail, { source: sourceType(source, input.useFixtures), canonicalRequest: parsed.canonicalUrl, cacheKey: sourceCacheKey({ operation: "post-detail", identifier: parsed.tweetId }) });
+    let post = mapTweetDetailResponse(detail.data, detail, { canonicalRequest: parsed.canonicalUrl, cacheKey: sourceCacheKey({ operation: "post-detail", identifier: parsed.tweetId }) });
     try { const response = await source.getTweetRetweeters(parsed.tweetId, { cursor: input.retweeterCursor, maxItems: input.retweeterMaxItems }); post = finalizePostResult(post, mapUsersResponse(response.data, "retweeter"), post.relatedTweets); completedOperations.push("retweeters"); }
     catch (error) { failedOperations.push(providerFailure(error, "retweeters")); post = finalizePostResult(post, [], [], ["retweeters_unavailable"]); }
     const searchPhrase = phrase(post.post.text);
@@ -119,14 +117,14 @@ export async function runIngestion(input: RunIngestionInput): Promise<IngestionS
     result = post;
   } else {
     let profile;
-    try { const response = await source.getUserByUsername(parsed.username); profile = mapUserResponse(response.data, response, { source: sourceType(source, input.useFixtures), canonicalRequest: parsed.canonicalUrl, cacheKey: sourceCacheKey({ operation: "profile", identifier: parsed.username }) }); completedOperations.push("user_profile"); }
+    try { const response = await source.getUserByUsername(parsed.username); profile = mapUserResponse(response.data, response, { canonicalRequest: parsed.canonicalUrl, cacheKey: sourceCacheKey({ operation: "profile", identifier: parsed.username }) }); completedOperations.push("user_profile"); }
     catch (error) { failedOperations.push(providerFailure(error, "user_profile")); throw Object.assign(new Error("user_profile_failed"), { ingestion: { failedOperations } }); }
     try { const response = await source.getUserLatestTweets(parsed.username, { cursor: input.latestTweetsCursor, maxItems: input.latestTweetsMaxItems }); result = finalizeProfileResult(profile, mapTweetsResponse(response.data)); completedOperations.push("latest_tweets"); }
     catch (error) { failedOperations.push(providerFailure(error, "latest_tweets")); result = finalizeProfileResult(profile, [], ["profile_tweets_unavailable"]); }
   }
   paidCallsMade = source.getPaidCallCount?.() ?? 0;
   const limitations = [...new Set(result.limitations)];
-  const meta: SourceMeta = { ...result.sourceMeta, source: sourceType(source, input.useFixtures), contractVersion: 1, canonicalRequest: parsed.canonicalUrl, cacheKey, fetchedAt: now().toISOString(), limitations };
+  const meta: SourceMeta = { ...result.sourceMeta, source: "scrapebadger", contractVersion: 1, canonicalRequest: parsed.canonicalUrl, cacheKey, fetchedAt: now().toISOString(), limitations };
   result = { ...result, sourceMeta: meta, limitations } as typeof result;
   await updateReport(report.id, input.sessionId, {
     status: failedOperations.length ? "partial" : "completed",

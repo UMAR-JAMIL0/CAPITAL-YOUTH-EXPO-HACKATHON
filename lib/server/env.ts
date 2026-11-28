@@ -10,7 +10,6 @@ const publicEnvSchema = z.object({
 });
 
 const serverEnvSchema = z.object({
-  INGESTION_MODE: z.enum(["live", "fixture"]).default("live"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
   SCRAPEBADGER_API_KEY: z.string().min(1),
   SCRAPEBADGER_BASE_URL: z.string().url().default("https://scrapebadger.com"),

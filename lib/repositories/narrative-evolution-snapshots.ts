@@ -9,7 +9,7 @@ export type NarrativeEvolutionSnapshotInput = {
   reportId: string;
   seedPostId: string;
   cacheKey: string;
-  sourceProvider: "scrapebadger" | "fixture";
+  sourceProvider: "scrapebadger";
   query: string;
   queryType: NarrativeQueryType;
   cursor: string | null;
@@ -35,7 +35,7 @@ function mapRow(row: Record<string, unknown>): NarrativeEvolutionSnapshot {
     reportId: String(row.report_id),
     seedPostId: String(row.seed_post_id),
     cacheKey: String(row.cache_key),
-    sourceProvider: row.source_provider === "fixture" ? "fixture" : "scrapebadger",
+    sourceProvider: "scrapebadger",
     query: String(row.query_text),
     queryType: row.query_type as NarrativeQueryType,
     cursor: row.cursor_value == null ? null : String(row.cursor_value),
@@ -65,6 +65,7 @@ export async function getFreshNarrativeEvolutionSnapshot(cacheKey: string): Prom
     .from("narrative_evolution_snapshots")
     .select("*")
     .eq("cache_key", cacheKey)
+    .eq("source_provider", "scrapebadger")
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
   if (error) throw repositoryError("narrative_snapshot_read_failed", error);
@@ -112,6 +113,7 @@ export async function listNarrativeEvolutionSnapshots(reportId: string, seedPost
     .select("*")
     .eq("report_id", reportId)
     .eq("seed_post_id", seedPostId)
+    .eq("source_provider", "scrapebadger")
     .order("fetched_at", { ascending: true })
     .limit(Math.max(1, Math.min(100, limit)));
   if (error) throw repositoryError("narrative_snapshot_list_failed", error);

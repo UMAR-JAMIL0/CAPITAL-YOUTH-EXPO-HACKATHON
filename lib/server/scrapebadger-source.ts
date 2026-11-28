@@ -218,9 +218,9 @@ export function mapRateLimit(rateLimit: ScrapeBadgerResponse<unknown>["rateLimit
   };
 }
 
-function sourceMeta(source: "scrapebadger" | "fixture", canonicalRequest: string, cacheKey: string, response?: ScrapeBadgerResponse<unknown>, limitations: string[] = []): SourceMeta {
+function sourceMeta(canonicalRequest: string, cacheKey: string, response?: ScrapeBadgerResponse<unknown>, limitations: string[] = []): SourceMeta {
   return {
-    source,
+    source: "scrapebadger",
     contractVersion: 1,
     canonicalRequest,
     fetchedAt: new Date().toISOString(),
@@ -245,7 +245,7 @@ function coverage(overrides: Partial<Coverage>): Coverage {
   });
 }
 
-export function mapTweetDetailResponse(raw: unknown, response?: ScrapeBadgerResponse<unknown>, options: { source?: "scrapebadger" | "fixture"; canonicalRequest?: string; cacheKey?: string } = {}): NormalizedPostResult {
+export function mapTweetDetailResponse(raw: unknown, response?: ScrapeBadgerResponse<unknown>, options: { canonicalRequest?: string; cacheKey?: string } = {}): NormalizedPostResult {
   const post = mapTweet(raw, "author");
   const rawRecord = value(raw);
   const author = post.author;
@@ -253,7 +253,7 @@ export function mapTweetDetailResponse(raw: unknown, response?: ScrapeBadgerResp
   if (!author) limitations.push("author_unavailable");
   if (!post.media.length) limitations.push("media_unavailable");
   const result = {
-    sourceMeta: sourceMeta(options.source ?? "scrapebadger", options.canonicalRequest ?? "tweet:unknown", options.cacheKey ?? "untracked:tweet", response, limitations),
+    sourceMeta: sourceMeta(options.canonicalRequest ?? "tweet:unknown", options.cacheKey ?? "untracked:tweet", response, limitations),
     coverage: coverage({ post: true, author: Boolean(author), media: post.media.length > 0 }),
     post,
     retweeters: [],
@@ -264,11 +264,11 @@ export function mapTweetDetailResponse(raw: unknown, response?: ScrapeBadgerResp
   return normalizedPostResultSchema.parse(result);
 }
 
-export function mapUserResponse(raw: unknown, response?: ScrapeBadgerResponse<unknown>, options: { source?: "scrapebadger" | "fixture"; canonicalRequest?: string; cacheKey?: string } = {}): NormalizedProfileResult {
+export function mapUserResponse(raw: unknown, response?: ScrapeBadgerResponse<unknown>, options: { canonicalRequest?: string; cacheKey?: string } = {}): NormalizedProfileResult {
   const profile = mapUser(raw, "author");
   const limitations: string[] = [];
   const result = {
-    sourceMeta: sourceMeta(options.source ?? "scrapebadger", options.canonicalRequest ?? "user:unknown", options.cacheKey ?? "untracked:user", response, limitations),
+    sourceMeta: sourceMeta(options.canonicalRequest ?? "user:unknown", options.cacheKey ?? "untracked:user", response, limitations),
     coverage: coverage({ author: true }),
     profile,
     latestTweets: [],

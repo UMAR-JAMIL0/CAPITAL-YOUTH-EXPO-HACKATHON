@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import phase5Fixtures from "../fixtures/scrapebadger-phase5-surfaces.json";
 import { ScrapeBadgerClient } from "../lib/scrapebadger.ts";
 import {
   mapPagedTweetsResponse,
   mapPagedUsersResponse,
   mapTrendsResponse,
 } from "../lib/server/scrapebadger-source.ts";
+
+const providerResponses = {
+  replies: { data: [{ id: "reply-1", text: "Independent response with context", created_at: "Wed Nov 25 12:01:00 +0000 2026", user_id: "user-1", username: "reader_one", user_name: "Reader One", urls: [], hashtags: [], user_mentions: [], media: [] }], next_cursor: "reply-next" },
+  quotes: { data: [{ id: "quote-1", text: "Quoted with a different explanation", created_at: "Wed Nov 25 12:03:00 +0000 2026", user_id: "user-2", username: "reader_two", user_name: "Reader Two", urls: [], hashtags: [], user_mentions: [], media: [] }], next_cursor: null },
+  favoriters: { data: [{ id: "user-3", username: "reader_three", name: "Reader Three", created_at: "Wed Nov 25 12:00:00 +0000 2026" }], next_cursor: null },
+  trends: { data: [{ name: "Example Topic", query: "Example Topic", rank: 1, tweet_volume: 1200 }] },
+};
 
 function response(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -56,10 +62,10 @@ describe("Phase 5 ScrapeBadger adapters", () => {
   });
 
   it("normalizes paginated surfaces and trends without provider-specific output", () => {
-    const replies = mapPagedTweetsResponse(phase5Fixtures.replies);
-    const quotes = mapPagedTweetsResponse(phase5Fixtures.quotes);
-    const users = mapPagedUsersResponse(phase5Fixtures.favoriters, "related");
-    const trends = mapTrendsResponse(phase5Fixtures.trends);
+    const replies = mapPagedTweetsResponse(providerResponses.replies);
+    const quotes = mapPagedTweetsResponse(providerResponses.quotes);
+    const users = mapPagedUsersResponse(providerResponses.favoriters, "related");
+    const trends = mapTrendsResponse(providerResponses.trends);
 
     expect(replies.nextCursor).toBe("reply-next");
     expect(replies.tweets[0]).toMatchObject({ providerId: "reply-1", author: { username: "reader_one" } });

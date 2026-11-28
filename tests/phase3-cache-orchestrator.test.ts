@@ -11,7 +11,7 @@ const response = <T>(data: T): ScrapeBadgerResponse<T> => ({
 const rawTweet = { id: "123", text: "A test claim", full_text: "A test claim", created_at: "Tue Jan 26 19:03:55 +0000 2021", lang: "en", user_id: "7", username: "example", user_name: "Example", user_profile_image_url: "https://example.com/avatar.png", user_created_at: "Sat Dec 14 04:35:55 +0000 2013", favorite_count: 0, retweet_count: 0, reply_count: 0, quote_count: 0, urls: [], hashtags: [], user_mentions: [], media: [] };
 const rawUser = { id: "7", username: "example", name: "Example", description: "", profile_image_url: "https://example.com/avatar.png", profile_banner_url: "", created_at_datetime: "2013-12-14T09:35:55Z", followers_count: 0, following_count: 0, tweet_count: 0, listed_count: 0, verified: false, is_blue_verified: false, protected: false };
 function fakeSource(): IngestionSource {
-  return { mapSource: "fixture", getTweetDetail: async () => response(rawTweet), getTweetRetweeters: async () => response({ data: [rawUser], next_cursor: null }), getUserByUsername: async () => response(rawUser), getUserLatestTweets: async () => response({ data: [rawTweet], next_cursor: null }), advancedSearch: async () => response({ data: [rawTweet], next_cursor: null }) };
+  return { getTweetDetail: async () => response(rawTweet), getTweetRetweeters: async () => response({ data: [rawUser], next_cursor: null }), getUserByUsername: async () => response(rawUser), getUserLatestTweets: async () => response({ data: [rawTweet], next_cursor: null }), advancedSearch: async () => response({ data: [rawTweet], next_cursor: null }) };
 }
 function fakeDeps() {
   const events: string[] = []; let reportNumber = 0; const stored: { value?: CachedSource; writes: number } = { writes: 0 };

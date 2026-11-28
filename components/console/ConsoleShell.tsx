@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { FEATURE_CATALOG } from "../../lib/features/catalog.ts";
 import styles from "./ConsoleShell.module.css";
+
+const WORKSPACE_ITEMS = [
+  { href: "/dashboard", label: "Overview", detail: "Dashboard", keywords: "overview stats" },
+  { href: "/claims", label: "Claims", detail: "Claim verification", keywords: "sources evidence" },
+  { href: "/accounts", label: "Accounts", detail: "Account behavior", keywords: "automation" },
+  { href: "/network", label: "Network Map", detail: "Coordination graph", keywords: "amplification" },
+  { href: "/trend-boost", label: "Trend & Boost", detail: "Trend and post amplification", keywords: "coordination" },
+  { href: "/narrative", label: "Narrative Radar", detail: "Narrative evolution", keywords: "" },
+  { href: "/visual-forensics", label: "Visual Forensics", detail: "Deepfake and image reuse", keywords: "media" },
+  { href: "/reports", label: "Reports", detail: "Saved investigations", keywords: "history" },
+] as const;
 
 export type ConsoleShellProps = {
   children: ReactNode;
@@ -34,7 +45,7 @@ export default function ConsoleShell({
   const matches = useMemo(() => {
     const value = query.trim().toLowerCase();
     return value
-      ? FEATURE_CATALOG.filter((feature) => (feature.title + " " + feature.label + " " + feature.phase).toLowerCase().includes(value)).slice(0, 5)
+      ? WORKSPACE_ITEMS.filter((item) => (item.label + " " + item.detail + " " + item.keywords).toLowerCase().includes(value)).slice(0, 5)
       : [];
   }, [query]);
 
@@ -59,11 +70,13 @@ export default function ConsoleShell({
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <div className={styles.topline}>
-            <Link className={styles.brand} href="/" aria-label="X Integrity overview">
-              <span className={styles.brandMark} aria-hidden="true">X</span>
+            <Link className={styles.brand} href="/dashboard" aria-label="BEWARE overview">
+              <span className={styles.brandMark} aria-hidden="true">
+                <Image src="/favicon.svg" alt="" width={38} height={38} priority />
+              </span>
               <span className={styles.brandCopy}>
-                <strong>X Integrity</strong>
-                <span>Investigation console</span>
+                <strong>BEWARE</strong>
+                <span>See the Patterns. Expose the Manipulation.</span>
               </span>
             </Link>
 
@@ -93,12 +106,12 @@ export default function ConsoleShell({
                   {matches.length ? matches.map((feature) => (
                     <Link
                       className={styles.searchResult}
-                      href={"/features/" + feature.slug}
-                      key={feature.slug}
+                      href={feature.href}
+                      key={feature.href}
                       role="option"
                       onMouseDown={() => { setQuery(""); setSearchOpen(false); }}
                     >
-                      <span>{feature.label}</span><small>{feature.title}</small>
+                      <span>{feature.label}</span><small>{feature.detail}</small>
                     </Link>
                   )) : <p className={styles.noSearchResults}>No matching feature modules.</p>}
                 </div>
@@ -115,26 +128,18 @@ export default function ConsoleShell({
             </div>
           </div>
 
-          <nav className={styles.navigation} aria-label="Investigation features">
+          <nav className={styles.navigation} aria-label="BEWARE modules">
             <div className={styles.navigationTrack}>
-              <Link
-                className={`${styles.navItem} ${isCurrentRoute(pathname, "/") ? styles.active : ""}`}
-                href="/"
-                aria-current={isCurrentRoute(pathname, "/") ? "page" : undefined}
-              >
-                Overview
-              </Link>
-              {FEATURE_CATALOG.map((feature) => {
-                const href = `/features/${feature.slug}`;
-                const active = isCurrentRoute(pathname, href);
+              {WORKSPACE_ITEMS.map((item) => {
+                const active = isCurrentRoute(pathname, item.href);
                 return (
                   <Link
                     className={`${styles.navItem} ${active ? styles.active : ""}`}
-                    href={href}
-                    key={feature.slug}
+                    href={item.href}
+                    key={item.href}
                     aria-current={active ? "page" : undefined}
                   >
-                    {feature.label}
+                    {item.label}
                   </Link>
                 );
               })}

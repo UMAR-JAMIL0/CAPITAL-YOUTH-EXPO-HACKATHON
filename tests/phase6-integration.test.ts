@@ -50,7 +50,7 @@ const seed = {
   quotedTweetId: null, repliedToTweetId: null,
 };
 const sourceMeta = {
-  source: "fixture", contractVersion: 1 as const, canonicalRequest: "fixture:seed-1",
+  source: "scrapebadger", contractVersion: 1 as const, canonicalRequest: "https://x.com/author/status/seed-1",
   fetchedAt: "2026-11-28T00:01:00.000Z", cacheKey: "source:seed-1", creditsUsed: null,
   rateLimit: null, limitations: [],
 };
