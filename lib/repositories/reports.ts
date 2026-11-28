@@ -185,6 +185,32 @@ export async function updateAnalysisResult(
   if (error) throw repositoryError("analysis_result_update_failed", error);
 }
 
+export async function recordClaimVerificationRun(input: {
+  reportId: UUID;
+  extractionVersion: string;
+  provider: string;
+  requestCount: number;
+  creditsUsed: number | null;
+  maxCreditsPerRequest: number;
+  requestsOverLimit: number;
+  limitations: string[];
+  result: unknown;
+}): Promise<void> {
+  const db = getSupabaseAdmin();
+  const { error } = await db.from("claim_verification_runs").insert({
+    report_id: input.reportId,
+    extraction_version: input.extractionVersion,
+    provider: input.provider,
+    request_count: Math.max(0, input.requestCount),
+    credits_used: input.creditsUsed === null ? null : Math.max(0, input.creditsUsed),
+    max_credits_per_request: Math.min(100, Math.max(1, input.maxCreditsPerRequest)),
+    requests_over_limit: Math.max(0, input.requestsOverLimit),
+    limitations: input.limitations,
+    result: input.result,
+  });
+  if (error) throw repositoryError("claim_verification_run_write_failed", error);
+}
+
 export async function appendReportEvent(
   reportId: UUID,
   sessionId: UUID,

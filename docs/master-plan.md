@@ -159,11 +159,13 @@ Estimated effort: 6–9 focused hours, with an additional 2–4 hours if query-b
 
 ### Phase 7 — Claim verification
 
-Extract atomic, checkable propositions; retrieve independent web/news evidence through a verified provider; retain contradictory evidence; and show source-linked assessments. Provider capabilities, costs, citations, and retention must be verified before implementation.
+Extract atomic, checkable propositions; retrieve candidate web sources; retain contradictory evidence; and show source-linked assessments. The prototype's search adapter is implemented against ScrapeBadger Bing search. Automated entailment/Makerend integration remains pending provider verification and user review.
 
 Detailed plan: docs/phases/phase-7-claim-verification.md
 
-Estimated effort: 8–12 focused hours after the provider feasibility gate.
+Implementation checkpoint: docs/phase-7-results.md. Current implementation uses ScrapeBadger's documented Bing web-search endpoint for candidate discovery; source relations remain human-reviewed until an evidence-reasoning provider is verified.
+
+Estimated effort: 8–12 focused hours for the full planned phase; prototype implementation checkpoint is complete with the stated limits.
 
 ### Phase 8 — Image deepfake and reuse analysis
 

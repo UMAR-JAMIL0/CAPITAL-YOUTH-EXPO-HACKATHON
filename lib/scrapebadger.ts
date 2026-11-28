@@ -227,6 +227,16 @@ export class ScrapeBadgerClient {
     return this.request("/v1/twitter/trends/place/" + encodeURIComponent(String(woeid)), true);
   }
 
+  async searchBingWeb(queryText: string, options: { market?: string; count?: number; offset?: number; safeSearch?: "off" | "moderate" | "strict" } = {}): Promise<ScrapeBadgerResponse<unknown>> {
+    const count = options.count ?? 10;
+    const offset = options.offset ?? 0;
+    if (!queryText.trim() || !Number.isInteger(count) || count < 1 || count > 50 || !Number.isInteger(offset) || offset < 0) {
+      throw new Error("invalid_bing_search_parameters");
+    }
+    const query = asQuery({ query: queryText, market: options.market ?? "en-US", count, offset, safe_search: options.safeSearch });
+    return this.request("/v1/bing/search" + query, true);
+  }
+
   async advancedSearch(
     queryText: string,
     options: { queryType?: "Top" | "Latest" | "Media"; cursor?: string; count?: number } | string = {},
