@@ -8,3 +8,5 @@ build/
 *.tsbuildinfo
 data/account-cache/*.json
 data/claim-search-cache/*.json
+.vercel
+.env*
