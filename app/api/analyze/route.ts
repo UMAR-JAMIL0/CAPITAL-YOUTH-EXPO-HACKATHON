@@ -40,6 +40,14 @@ function safeErrorCode(error: unknown): string {
   }
   if (error instanceof Error && error.name === "ZodError") return "invalid_input";
   if (error instanceof Error && error.message.startsWith("Invalid environment configuration.")) return "invalid_environment";
+  if (error instanceof Error && [
+    "Only HTTP(S) URLs are supported",
+    "URLs with credentials are not supported",
+    "Only x.com and twitter.com URLs are supported",
+    "URL must be an X post URL or public profile URL",
+    "This X route cannot be analyzed as a profile",
+    "Invalid X username",
+  ].includes(error.message)) return "invalid_url";
   return "ingestion_failed";
 }
 
