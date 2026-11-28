@@ -115,4 +115,3 @@ Release only when:
 10. The final deployed commit hash, migration version, and rollback revision are recorded.
 
 Estimate: 6–10 focused hours, excluding provider account approvals, legal review, hosting setup delays, and domain/DNS propagation.
-

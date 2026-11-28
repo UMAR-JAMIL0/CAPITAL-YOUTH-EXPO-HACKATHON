@@ -158,4 +158,3 @@ Use mocked retrieval and saved sanitized source documents only.
 | CL-12 | Session ownership mismatch | Report/claims are not disclosed |
 
 Complete only when the provider feasibility gate passes, every assessed claim has traceable source evidence or an explicit unavailable status, source attribution is visible, contradictory evidence is retained, secrets remain server-side, and all automated tests use zero paid calls.
-

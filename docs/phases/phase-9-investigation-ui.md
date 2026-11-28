@@ -135,4 +135,3 @@ Run TypeScript, unit tests, lint if configured, production build, and manual key
 Complete when the main post and profile journeys work, all seven feature slots render truthful states, graph and timeline include accessible alternatives, provider refresh is explicit, cost/coverage/limitations are visible, report history is session-scoped, responsive/keyboard/reduced-motion checks pass, and the production build succeeds.
 
 Estimate: 10–14 focused hours for the prototype UI on the current minimal page; add 4–8 hours if full interaction polish, mobile graph exploration, or extensive accessibility remediation is needed.
-

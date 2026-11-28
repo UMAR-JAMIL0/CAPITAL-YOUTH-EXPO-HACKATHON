@@ -123,4 +123,3 @@ Automated tests use deterministic fixtures and mocked providers only.
 Complete when comparable snapshots produce a reproducible timeline; every milestone cites source tweet IDs; incomplete coverage is visible; no narrative first-seen claim exceeds the observed period; query and credit provenance are stored; and tests make zero paid requests.
 
 Estimate: 6–9 focused hours for cached analysis, persistence, route, and tests. Add 2–4 hours if the user-facing refresh/query builder or additional provider normalization is included in this phase.
-

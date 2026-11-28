@@ -127,4 +127,3 @@ Fixtures include JPEG/PNG/WebP samples with known hashes, duplicate/cropped vari
 | IMG-12 | Temporary upload expires | Bytes deleted; hash and permitted assessment metadata retained |
 
 Complete when each media feature has a verified provider or an explicit unavailable state, all external matches are source-linked, no result overstates originality/authenticity, upload/fetch security passes, and tests make zero paid provider calls.
-
