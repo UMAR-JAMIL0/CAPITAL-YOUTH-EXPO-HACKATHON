@@ -111,6 +111,8 @@ This indicates elevated automation/coordination signals. It does not prove propa
 
 ## Ten-phase roadmap
 
+Integrated execution plan for remaining roadmap work: docs/remaining-features-implementation-plan.md
+
 ### Phase 1 — ScrapeBadger and provider feasibility spike
 
 Confirm ScrapeBadger authentication, account balance, endpoint response shapes, cursor behavior, credit headers, rate-limit headers, and Makerend capabilities. Make one controlled request per required endpoint, save sanitized fixtures, and define the cache/budget rules before building the app.
@@ -193,7 +195,7 @@ Detailed plan: docs/phases/phase-10-integration-deployment.md
 
 Estimated effort: 6–10 focused hours, excluding account approvals and hosting setup delays.
 
-Remaining estimate for the full planned Phases 6–10: approximately 42–63 focused hours, plus provider approval, deployment, and contingency time. Phase 7 has a bounded prototype implementation; this estimate includes completing its unverified automated evidence-reasoning scope. The original 36-hour estimate covered the earlier prototype scope and is no longer a valid estimate for the expanded feature set.
+Remaining estimate: approximately 34–51 focused hours for Phases 6, 8, 9, and 10. Phase 7's server prototype is implemented; its user workflow is included in Phase 9. Add 2–4 hours if Phase 6 query-builder/refresh UX is included. This estimate excludes external account approval, an unverified automatic evidence-reasoning provider, deployment delays, and contingency. The original 36-hour estimate covered the earlier prototype scope and is no longer a valid estimate for the expanded feature set.
 
 ## Architecture baseline
 
