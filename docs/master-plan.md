@@ -3,7 +3,7 @@
 Status: Approved planning baseline — ScrapeBadger REST integration
 Last updated: 28 November 2026
 Primary stack: Next.js + Supabase
-Initial delivery constraint: one developer, approximately 36 hours for the prototype
+Initial delivery constraint: one developer, approximately 36 hours for the original prototype scope; revised Phases 6–10 add a further estimated 40–61 focused hours before contingency
 Data acquisition variant: server-side ScrapeBadger Twitter/X REST API with local result caching
 
 ## Product objective
@@ -151,35 +151,45 @@ Estimated effort: 9–12 focused hours plus contingency.
 
 ### Phase 6 — Narrative evolution tracking
 
-Search recent related posts, group them into narrative clusters, identify phrase/topic changes, and render a seven-day timeline. Full-archive mode remains optional.
+Build a reproducible, snapshot-based timeline of observed phrases, topics, sources, and framing changes. Keep observed-window evidence separate from historical first-seen claims; repeated monitoring remains optional and requires a separate provider/cost decision.
 
-Estimated effort: 3 hours.
+Detailed plan: docs/phases/phase-6-narrative-evolution.md
+
+Estimated effort: 6–9 focused hours, with an additional 2–4 hours if query-builder/refresh UX is included.
 
 ### Phase 7 — Claim verification
 
-Extract atomic claims, retrieve web/news evidence through Makerend or another provider, classify evidence as supporting, contradicting, mixed, or unverifiable, and show source-linked cards.
+Extract atomic, checkable propositions; retrieve independent web/news evidence through a verified provider; retain contradictory evidence; and show source-linked assessments. Provider capabilities, costs, citations, and retention must be verified before implementation.
 
-Estimated effort: 3 hours.
+Detailed plan: docs/phases/phase-7-claim-verification.md
+
+Estimated effort: 8–12 focused hours after the provider feasibility gate.
 
 ### Phase 8 — Image deepfake and reuse analysis
 
-Retrieve post images, run image assessment through the configured provider, compute perceptual hashes, search public-web image sources where available, and show uncertainty and provenance.
+Separate synthetic/manipulation assessment from image reuse/provenance. Verify image provider contracts, safe image access, retention, and public-web search before using external providers; use perceptual hashes only for duplicate matching.
 
-Estimated effort: 4 hours.
+Detailed plan: docs/phases/phase-8-media-assessment.md
+
+Estimated effort: 10–16 focused hours after provider feasibility checks.
 
 ### Phase 9 — Animated investigation UI and report history
 
-Build URL input, progress states, animated graph, timelines, evidence panels, media panels, limitation messages, anonymous report history, and responsive layout.
+Build the post/profile workflows, report sections, accessible graph and timeline, evidence/media panels, coverage/cost display, explicit refresh controls, and session-scoped report history.
 
-Estimated effort: 5 hours.
+Detailed plan: docs/phases/phase-9-investigation-ui.md
+
+Estimated effort: 10–14 focused hours for a coherent prototype.
 
 ### Phase 10 — Integration, deployment, and demo validation
 
-Deploy the application, configure secrets, add retries and extraction-budget handling, prepare representative examples, test partial failures, and validate the chosen data-acquisition method against X policy and provider terms.
+Verify clean builds and migrations, configure selected hosting/provider secrets, review policy and retention, exercise cache and partial failures, prepare representative examples, and verify rollback. Paid ScrapeBadger retries and automatic pagination remain disabled.
 
-Estimated effort: 4 hours.
+Detailed plan: docs/phases/phase-10-integration-deployment.md
 
-Total initial prototype estimate: approximately 36 focused hours.
+Estimated effort: 6–10 focused hours, excluding account approvals and hosting setup delays.
+
+Remaining estimate for Phases 6–10: approximately 40–61 focused hours, plus provider approval, deployment, and contingency time. The original 36-hour estimate covered the earlier prototype scope and is no longer a valid estimate for the expanded feature set.
 
 ## Architecture baseline
 
