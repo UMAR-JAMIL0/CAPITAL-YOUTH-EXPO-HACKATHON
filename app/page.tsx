@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import styles from "./page.module.css";
 import type { NarrativeEvolutionResult } from "../lib/contracts/narrative-evolution.ts";
 import type { MediaAssessmentRun, MediaDescriptor } from "../lib/contracts/media-assessment.ts";
@@ -91,7 +91,7 @@ type AccountCheckRun = {
   result: AccountBehaviorResult;
 };
 
-type ApiError = { error?: string; maximumDocumentedCreditsPerRequest?: number };
+type ApiError = { error?: string; message?: string; maximumDocumentedCreditsPerRequest?: number };
 
 type NarrativeRun = {
   source: "cache" | "refresh";
@@ -114,7 +114,7 @@ async function readJson<T>(response: Response): Promise<T> {
   const value = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = value as ApiError;
-    throw new Error(error.error ?? `request_failed_${response.status}`);
+    throw new Error(error.message ?? error.error ?? `request_failed_${response.status}`);
   }
   return value as T;
 }
@@ -203,6 +203,19 @@ export default function HomePage() {
   const [queryDrafts, setQueryDrafts] = useState<Record<string, string>>({});
   const [relationDrafts, setRelationDrafts] = useState<Record<string, ClaimEvidence["relation"]>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [serviceState, setServiceState] = useState<"checking" | "ready" | "missing">("checking");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/health", { cache: "no-store" })
+      .then((response) => {
+        if (active) setServiceState(response.ok ? "ready" : "missing");
+      })
+      .catch(() => {
+        if (active) setServiceState("missing");
+      });
+    return () => { active = false; };
+  }, []);
 
   const claims = claimRun?.claims ?? [];
   const checkableCount = useMemo(() => claims.filter((claim) => claim.checkability === "checkable").length, [claims]);
@@ -277,6 +290,10 @@ export default function HomePage() {
 
   async function analyzePost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (serviceState !== "ready") {
+      setError("Post ingestion is not configured. Check the production storage settings before retrying.");
+      return;
+    }
     setBusy("analyze");
     setError(null);
     setNotice(null);
@@ -562,13 +579,15 @@ export default function HomePage() {
               aria-describedby="provider-cost-note"
             />
           </label>
-          <button className={styles.primaryButton} type="submit" disabled={busy !== null || !postUrl.trim()}>
-            {busy === "analyze" ? "Analyzing…" : "Analyze post"}
+          <button className={styles.primaryButton} type="submit" disabled={busy !== null || !postUrl.trim() || serviceState !== "ready"}>
+            {busy === "analyze" ? "Analyzing…" : serviceState === "checking" ? "Checking setup…" : "Analyze post"}
           </button>
         </form>
         <div className={styles.costNote} id="provider-cost-note">
           Post lookup may use ScrapeBadger. Claim source search is separate and costs 5 credits when uncached.
         </div>
+
+        {serviceState === "missing" && <div className={styles.alertError} role="alert">Post analysis is currently unavailable because production report storage is missing Supabase settings. Add the project URL, anon key, and service-role key in Vercel, then redeploy.</div>}
 
         {error && <div className={styles.alertError} role="alert">{error.replaceAll("_", " ")}</div>}
         {notice && <div className={styles.alertNotice} role="status">{notice}</div>}

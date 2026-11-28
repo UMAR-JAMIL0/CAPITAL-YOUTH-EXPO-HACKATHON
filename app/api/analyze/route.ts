@@ -39,6 +39,7 @@ function safeErrorCode(error: unknown): string {
     return error.code;
   }
   if (error instanceof Error && error.name === "ZodError") return "invalid_input";
+  if (error instanceof Error && error.message.startsWith("Invalid environment configuration.")) return "invalid_environment";
   return "ingestion_failed";
 }
 
@@ -123,8 +124,9 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     const code = safeErrorCode(error);
     const status = code === "invalid_url" || code === "invalid_input" ? 400 : 503;
+    const message = code === "invalid_environment" && error instanceof Error ? error.message : undefined;
     return applySessionCookie(
-      NextResponse.json({ error: code }, { status }),
+      NextResponse.json({ error: code, ...(message ? { message } : {}) }, { status }),
       session,
     );
   }
