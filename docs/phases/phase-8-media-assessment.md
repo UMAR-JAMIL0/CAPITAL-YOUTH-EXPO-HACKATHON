@@ -1,29 +1,41 @@
 # Phase 8 — Deepfake Assessment and Image Reuse
 
-Status: Detailed implementation plan; Bing keyword-image-search capability verified, reverse-image and deepfake capabilities unverified
+Status: Detailed implementation plan; SerpApi Google Lens and Sightengine image models verified from official docs
 Last reviewed: 28 November 2026
-Estimated effort: 12–18 focused hours after provider and media-access feasibility checks
+Estimated effort: 12–18 focused hours after credentials, provider-plan, and media-access checks
 Depends on: Phase 3 normalized media references and Phase 7 evidence/provenance conventions; Phase 9 consumes the result contract for presentation
 Primary outputs: uncertainty-aware image manipulation assessment and provenance/reuse evidence panel
 
 ## 0. Verified provider capabilities and scope decisions
 
-ScrapeBadger's official endpoint documentation was reviewed for Phase 8. Current verified findings:
+Official SerpApi, Sightengine, and ScrapeBadger documentation was reviewed for Phase 8. Current verified findings:
 
 | Endpoint/capability | Documented input/output | Cost and limits | Phase 8 use |
 |---|---|---|---|
-| Existing normalized post media | Phase 3 already maps media key, type, URL, preview URL, width, height, duration, and alt text from tweet detail | Reuse the cached post result; no new ScrapeBadger call | Primary media reference and metadata |
-| `GET /v1/bing/images?query=&market=&count=&safe_search=` | Text query; full image URL, thumbnail URL, source page URL/domain, dimensions | Documentation states a fixed 5 credits/request. `count` is documented but no explicit range was found. Actual `X-Credits-Used` remains authoritative. | Keyword-based candidate discovery only; not visual reverse-image matching |
-| `GET /v1/duckduckgo/images?query=&...` | Text query; image and source-page results with filters | Documentation states 5 credits/request and 100 results/page; optional fallback only after response contract review | Keyword candidate discovery only |
-| `POST /v1/ebay/search/by-image` | Image-based product search | Retail catalog scope, not general public-web provenance | Exclude from evidence about public image reuse |
-| Deepfake/manipulation classifier | No verified Makerend image API contract in this repository | Pricing, input, calibration, retention, and output semantics unknown | Do not call until provider feasibility passes |
-| General reverse-image search | No verified ScrapeBadger visual reverse-search endpoint found in the reviewed docs | Provider and pricing unknown | Do not describe Bing/DuckDuckGo keyword matches as reverse-image matches |
+| Existing normalized post media | Phase 3 maps media key, type, URL, preview URL, dimensions, duration, and alt text | Reuse cached post data; Phase 8 makes no ScrapeBadger request by default | Focal media reference and source metadata |
+| SerpApi Google Lens: `GET https://serpapi.com/search.json?engine=google_lens&url=&type=` | Input image URL; returns `visual_matches`, source links, thumbnails, dimensions, and provider exact-match indicators | Free plan: 250 searches/month and 50/hour; exact-parameter provider cache is free for 1 hour. Plan/account quotas must be checked at implementation. | Primary visual reverse-image discovery |
+| SerpApi uploaded-image flow | Upload through SerpApi Image API, pass returned `image_id` to Google Lens | Adds an upload step and sends image bytes to SerpApi; use only if URL-based search fails and consent/retention are approved | Optional fallback; not default |
+| Sightengine: `POST https://api.sightengine.com/1.0/check.json` | Multipart image file, `models=deepfake,genai`, `api_user`, `api_secret`; response has `type.deepfake`, `type.ai_generated`, and `request.operations` | Free plan documents 2,000 operations/month, max 500/day. Actual `request.operations` is authoritative; combined-model cost must not be assumed. Pricing/account plan must be verified at implementation. | One combined assessment for face manipulation and full-image generation |
+| Sightengine URL mode | `GET /1.0/check.json` with remote `url` and credentials | Docs put `api_user` and `api_secret` in request parameters; avoid this mode because secrets can appear in URL logs | Do not use in the app; use multipart upload after safe media retrieval |
+| ScrapeBadger post detail/media metadata | Existing `/v1/twitter/tweets/tweet/{tweet_id}` cached result | Do not refetch for Phase 8 unless the report lacks media; any ScrapeBadger request must remain below the user's 100-credit per-request limit | Input source only |
+| ScrapeBadger Bing Images | `/v1/bing/images?query=...` keyword search | Fixed 5 credits/request; does not accept an input image | Not used for reuse detection now that SerpApi Lens is selected |
 
-Official ScrapeBadger reference: [Bing Image Search](https://docs.scrapebadger.com/api-reference/endpoint/bing/images.md). The endpoint does not document an image upload or input-image parameter. Searching using OCR/alt-text/caption words can produce related candidates, but those candidates are not proof that the uploaded image appeared on the source page.
+Official references:
 
-The user's under-100-credit requirement applies per paid ScrapeBadger request. Bing Image Search is documented as 5 credits per request; Phase 8 must still store the actual credit header and reject/anomaly-report any request whose returned `X-Credits-Used` exceeds 99. The charge cannot be undone if a provider unexpectedly reports an overage after completing a request.
+- [SerpApi Google Lens API](https://serpapi.com/google-lens-api)
+- [SerpApi pricing](https://serpapi.com/pricing)
+- [Sightengine Deepfake Detection](https://sightengine.com/docs/deepfake-detection)
+- [Sightengine AI-generated Image Detection](https://sightengine.com/docs/ai-generated-image-detection)
+- [Sightengine pricing](https://sightengine.com/pricing)
+- [ScrapeBadger Bing Image Search](https://docs.scrapebadger.com/api-reference/endpoint/bing/images.md)
 
-Prototype default: use cached media metadata first; make keyword image search an explicit user-selected action; provide exact/near-duplicate local matching only if media bytes can be fetched lawfully and safely; show deepfake assessment and visual reverse search as `unavailable` until providers are verified.
+Sightengine distinguishes swapped/manipulated faces inside otherwise-real imagery (`deepfake`) from images generated in full (`genai`). The docs permit combining both models in one request. The `deepfake` result is `type.deepfake`; the generated-image result is `type.ai_generated`; provider operations are returned in `request.operations`. Provider guidance says scores above 0.5 generally indicate a positive result, but the UI must present raw scores and their meanings as model assessments, not certainty.
+
+The under-100-credit requirement is for ScrapeBadger. Phase 8 normally reuses Phase 3 cache and makes zero ScrapeBadger calls. SerpApi usage is counted against monthly searches; Sightengine usage is counted in provider operations. Record each provider's own usage separately. Never convert SerpApi searches or Sightengine operations into ScrapeBadger credits.
+
+Credential readiness: SerpApi requires `SERPAPI_API_KEY`. Sightengine requires both `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET`; only one Sightengine value was supplied, so the API user ID remains to be provided before integration. Credentials were pasted into chat and must be rotated before use. Secret values must never be written into docs, fixtures, browser code, request logs, or Git.
+
+Prototype default: use cached media metadata first; explicitly select each photo to analyze; send the stored public image URL to SerpApi Lens; fetch eligible `pbs.twimg.com` image bytes through a restricted server-side downloader and submit them to Sightengine via multipart form; do not use ScrapeBadger Bing Images as a reverse-image substitute. Use a local content hash and perceptual hash only if secure retrieval is permitted and fixture validation supports it.
 
 ## 1. Separate the two media questions
 
@@ -39,24 +51,26 @@ Perceptual hashing is useful for duplicate/near-duplicate matching. It is not a 
 
 ## 2. Provider feasibility and data rights gate
 
-Before paid integration:
+Before provider integration:
 
-1. Verify the Makerend official image-assessment API/skill and exact input/output schema, supported file types, size limits, confidence semantics, price/usage headers, data retention, and whether remote URLs or uploaded bytes are accepted.
-2. Verify a public-web image search provider and endpoint. Do not assume ScrapeBadger Twitter search indexes arbitrary public images or provides reverse-image search.
-3. Check X/ScrapeBadger and image-provider terms for image download, transformation, retention, and display permissions.
-4. Prefer provider-hosted URL ingestion or short-lived upload storage where permitted. Document where image bytes travel and when they are deleted.
-5. Keep a no-provider fixture mode so all UI and test work avoids paid calls.
+1. Obtain and rotate `SERPAPI_API_KEY`, `SIGHTENGINE_API_USER`, and `SIGHTENGINE_API_SECRET`. Do not place them in client code, query logs, fixtures, chat exports, or Git.
+2. Confirm the SerpApi account plan/quota in its dashboard. Public docs show a free plan with 250 searches/month and 50 successful searches/hour; exact-parameter cache results are free for one hour. Do not assume the user's account has this plan or remaining quota.
+3. Confirm Sightengine account plan and API user ID. Public pricing documents 2,000 free operations/month, up to 500/day, and a 12 MB image limit; the response `request.operations` field is authoritative, especially when combining `deepfake,genai`.
+4. Check X/ScrapeBadger, SerpApi, and Sightengine terms for media access, processing, result display, provider caching, deletion, and retention.
+5. Verify the public image URL method with a sanitized fixture or provider sample. Use SerpApi's upload/image ID flow only if the public URL method fails and upload retention is acceptable.
+6. Keep a no-provider fixture mode so automated tests make no external calls.
+7. Confirm the user's current SerpApi search allowance and Sightengine operation allowance in the provider dashboards; published free-tier totals are reference values, not proof of remaining quota.
 
 The feasibility record must answer these questions before implementation enters provider-dependent work:
 
-- Does the deepfake provider accept a remote media URL, multipart upload, or base64 bytes?
-- Which source image variants are supported (photo only, or video/GIF frames too)?
-- Does output distinguish AI-generated, face-swap, edited, and otherwise manipulated images, or only return a generic score?
-- Is the score calibrated, and what do its threshold/confidence values mean?
-- Are originals or derived crops retained by the provider, for how long, and in which region?
-- Is any visual reverse-image API available, and does it accept bytes or an image URL rather than query text?
-- What are the exact credits, currency charges, per-request caps, rate limits, usage headers, and cache rules?
-- Does provider use permit the user's public post image to be processed and the result to be displayed in this app?
+- Does SerpApi resolve the stored `pbs.twimg.com` URL, and does its result contain source page, match kind, and dimensions for this image?
+- Does Sightengine accept the downloaded file through multipart form with both models in one request, and what `request.operations` does that combined call consume on this account plan?
+- Are the exact account quota, concurrency, daily/monthly remaining usage, pricing, and provider cache policy known before enabling refresh?
+- Are originals or derived crops retained by the providers, for how long, and in which region?
+- Does provider use permit processing this public post media and displaying provider results in this application?
+- Is a SerpApi result marked `exact_matches` a search classification only, or can the source image itself be compared byte-for-byte? Treat it as provider-reported exact similarity, never as a cryptographic exact-file match.
+- What does the user's current SerpApi plan show for Google Lens searches remaining this month, and is Google Lens enabled for the key?
+- What does the user's current Sightengine plan show for operations remaining, and how many operations does a combined `deepfake,genai` image request consume?
 
 Store the documentation URL, checked date, test method, request/response fixture, and unresolved items in `docs/provider-capability-matrix.md`. Never use an API key against an unverified endpoint.
 
@@ -71,6 +85,7 @@ Inputs are normalized media references from the focal post. The app must:
 - validate MIME type from bytes, not only the URL extension;
 - enforce configurable byte, pixel, and decode-time limits to prevent decompression bombs;
 - avoid forwarding X/ScrapeBadger credentials to media URLs;
+- redact SerpApi `api_key` from request URLs in application logs, error messages, and traces;
 - avoid persisting image bytes unless the user flow and provider terms require it;
 - store a content hash and minimal media metadata; delete temporary files/objects after the configured TTL;
 - never place raw image bytes or signed storage URLs in logs.
@@ -79,10 +94,13 @@ These are security and retention controls, not inference signals.
 
 ### Acquisition decision tree
 
-1. If the configured deepfake/reverse-search provider accepts a public image URL and its terms allow it, pass the URL through the provider adapter without downloading it in the application.
-2. Otherwise, if the provider requires bytes and media-host retrieval is explicitly permitted, use an isolated media-fetch service with an allowlisted hostname, redirect checks, DNS/IP validation at every hop, a strict byte ceiling, and image decode timeouts.
-3. If safe and permitted acquisition is unavailable, keep the metadata-only panels and return `unavailable`; do not weaken network protections to make the demo work.
-4. Never fetch an arbitrary URL supplied by a user. The only eligible media reference is one already present in the session-owned normalized post.
+1. For SerpApi Google Lens, pass the stored public media URL as the image `url` parameter. SerpApi's key is a query parameter; redact the full URL from logs and traces.
+2. For Sightengine, use documented multipart upload with media bytes, `models=deepfake,genai`, and credentials in the POST body. Do not use the documented GET remote-URL mode because it places credentials in URL parameters.
+3. Fetch only the existing normalized media URL from the supported X image host via an isolated server-side media-fetcher with redirect checks, DNS/IP validation at every hop, byte/pixel/time limits, and MIME validation.
+4. If safe and permitted acquisition is unavailable, keep the metadata-only panels and return `unavailable`; do not weaken network protections to make the demo work.
+5. Never fetch an arbitrary URL supplied by a user. The only eligible media reference is one already present in the session-owned normalized post.
+
+Sightengine's published image limit is 12 MB. Reject larger inputs before transmission. The normalized post's media URL may contain query parameters; never include it in application logs or error messages.
 
 ### Media scope
 
@@ -97,26 +115,29 @@ Implement provider-independent media contracts and orchestration under `lib/anal
 
 1. Resolve image dimensions, MIME type, byte length, EXIF metadata where safe, and a cryptographic content hash.
 2. Compute a perceptual hash and optional crop/resize variants for exact/near duplicate candidate matching.
-3. Run the verified deepfake/manipulation provider, preserving provider/model version, raw score, threshold semantics, and supported image conditions.
-4. Query the verified image-search provider using the original image or permitted derivative.
+3. Call Sightengine once per selected image with `models=deepfake,genai`; retain separate raw `deepfake` and `ai_generated` values and the actual `request.operations` count.
+4. Call SerpApi Google Lens once per selected image URL with `engine=google_lens`, `url`, and `type=all`; use `visual_matches` and provider exact-match indicators to find candidate pages.
 5. Canonicalize candidate URLs/domains, deduplicate results, and collect source title, image URL, page URL, visible publication date, and retrieval time.
-6. Compare image similarity using the provider match score and local perceptual hash when available.
+6. Compare candidate visual similarity only using SerpApi's explicit match fields or validated local perceptual hash; keep the provider's `exact_matches` indicator separate from local SHA-256 equality.
 7. Show earliest **observed indexed result**, not “original image date,” unless primary source metadata independently supports that conclusion.
 8. Separate `deepfake_assessment` from `image_reuse` results and keep the provenance evidence shared through stable media/evidence IDs.
 
 Never use one classifier's score as the sole outcome. If the provider cannot explain calibration or output meaning, show it as an uncalibrated provider score and suppress categorical language.
+
+Sightengine documents `deepfake` as face manipulation within otherwise-real content and `genai` as full-image generation; store both separately. Its provider guidance says values over 0.5 generally indicate positive signals, but the application should show model scores and caveats rather than treating that threshold as a definitive truth boundary.
 
 ### Reuse match classes
 
 Use precise labels based on actual evidence:
 
 - `exact_file_match`: cryptographic content hashes match;
-- `near_duplicate_match`: perceptual hashes or a verified image-search provider match meet a documented threshold;
-- `keyword_candidate`: Bing/DuckDuckGo text query returns a page/image candidate but no visual similarity was computed;
+- `provider_exact_match`: SerpApi Google Lens marks the candidate as an exact match; this is a provider label and not local byte-for-byte verification;
+- `visual_match`: SerpApi Google Lens returns the candidate as a visual match;
+- `near_duplicate_match`: local perceptual hashes meet a threshold validated against fixtures;
 - `no_match_in_provider_coverage`: provider returned no candidate for the supplied query/input;
 - `unavailable`: image bytes or provider access was unavailable.
 
-Only exact-file or visually verified near-duplicate results appear in the reuse-results list. Keyword candidates appear in a separate contextual-candidates list and must not be described as the same image.
+Only exact-file, provider-exact, visual-match, or fixture-validated near-duplicate statuses appear as image matches, each clearly identifying its evidence method. Search position is not a confidence score. Bing/DuckDuckGo keyword search is not part of the selected reuse workflow.
 
 ### No fabricated similarity threshold
 
@@ -130,7 +151,9 @@ Add versioned schemas in `lib/contracts/media-assessment.ts`.
 
 - status: `assessment_available`, `mixed_signals`, `insufficient_data`, `unavailable`;
 - provider/model and version;
-- score nullable, confidence/semantics documented;
+- `deepfakeScore` and `aiGeneratedScore` as separate nullable values;
+- Sightengine request ID, actual `request.operations`, and response timestamp;
+- confidence/semantics documented separately for each model;
 - assessed condition labels, if explicitly supported by provider;
 - input media hash and dimensions;
 - evidence references and limitations;
@@ -142,6 +165,8 @@ Add versioned schemas in `lib/contracts/media-assessment.ts`.
 - exact/near-match count;
 - match method and similarity score;
 - each match's page URL, image URL when allowed, domain, observed publication date, retrieval time, and caption/context excerpt;
+- SerpApi match method/type, position, source, source URL, image URL, dimensions, thumbnail URL, and exact-match indicator;
+- SerpApi search ID and cached/fresh state, with no API key in provenance;
 - earliest observed indexed date with a label that it is not necessarily the original creation date;
 - source coverage and search provider provenance.
 
@@ -159,18 +184,23 @@ Add an optional shared `media_assessment_runs` row only if feature JSONB cannot 
 - Show original image with alt text and a visible “assessment is uncertain” explanation.
 - Each reuse result opens the source page; show date quality and whether the date came from page metadata, provider index, or unknown.
 - If the same media is in several posts, show a reuse relationship without assigning intent.
-- Show keyword candidates separately from exact/near-duplicate visual matches; include a short label explaining that text search found the candidate.
+- Distinguish SerpApi `exact_matches` and `visual_matches` labels from local cryptographic/perceptual-hash match results.
 - Keep `No matches in this provider's indexed coverage` separate from `No reverse-image search was available`.
 - If the post contains multiple photos, require an explicit selection or a clear user-confirmed `analyze all` action with a preflight cost summary.
 
 ## 7. Cache, cost, retention, and failure behavior
 
 - Cache hashes by image content hash and analyzer version.
-- Cache provider assessments by image content hash, provider/model, and relevant settings.
-- Cache reverse-image-search responses separately from deepfake assessment.
-- Record actual provider usage/cost headers. Missing cost remains unknown.
-- For every ScrapeBadger call, show the documented cost before the request when available, preserve all parameters, record `X-Credits-Used`, and reject/anomaly-report actual values above 99 credits per request. Bing image text search is documented at 5 credits per request; this fixed-price documentation is the basis for staying below 100, not the number of result items.
-- Do not run several keyword queries behind a single user action without showing the number of requests and documented total first. A 5-credit endpoint called 20 times is 20 separately billed requests.
+- Cache Sightengine assessments by content hash, models list, provider/model version, and settings.
+- Cache SerpApi Lens responses by media URL/hash and every Lens parameter (`type`, locale/country, crop options). Keep local cache for 24 hours; allow SerpApi's identical-query cache for one hour; do not set `no_cache=true` by default.
+- Record Sightengine `request.operations` and SerpApi search count/plan usage separately. Do not convert either into ScrapeBadger credits.
+- Check per-provider quota before each action where the provider offers a remaining-usage signal. When no live remaining quota is available, show the documented plan limits and the expected number of requests before proceeding.
+- Before analyzing N selected photos, disclose up to N SerpApi searches and N Sightengine requests; reduce those counts for provider/app cache hits. Sightengine's combined-model operation charge is not assumed; record actual `request.operations`.
+- If SerpApi's image upload/image ID fallback is used, disclose and audit the upload step separately from the subsequent Google Lens search; it is not part of the default one-search estimate.
+- SerpApi's documented free-tier limit is 250 searches/month and 50/hour; exact cached searches may be free for one hour. Check actual account quota before deployment and do not force `no_cache=true` by default.
+- Sightengine's documented free tier is 2,000 operations/month, max 500/day, with an image maximum of 12 MB; check actual account allowance and use returned operation counts.
+- Phase 8 should make no ScrapeBadger request when the source post/media is cached. If a missing post refetch is explicitly requested, keep each ScrapeBadger request under 100 credits, record `X-Credits-Used`, and reject/anomaly-report actual values above 99; do not convert SerpApi searches or Sightengine operations into ScrapeBadger credits.
+- Do not run several provider calls behind a single user action without showing the number of requests and the corresponding provider-specific usage first.
 - Store provider request audits without image bytes or auth headers.
 - Use a user-selected refresh. Repeated cached analysis must not call the provider again.
 - If media is inaccessible, unsupported, or expired, return unavailable and retain post analysis.
@@ -188,56 +218,59 @@ Fixtures include JPEG/PNG/WebP samples with known hashes, duplicate/cropped vari
 | IMG-03 | Different image with same file extension | MIME sniffing detects actual content |
 | IMG-04 | URL redirects to localhost/private range | Fetch rejected before any request to private target |
 | IMG-05 | Image has huge dimensions or invalid decode | Safe failure with resource limitation |
-| IMG-06 | Provider returns score but no calibration semantics | Non-categorical uncalibrated result |
+| IMG-06 | Sightengine returns scores with request operation count | Store `type.deepfake`, `type.ai_generated`, and actual `request.operations` separately |
+| IMG-06a | One model field is missing in a successful Sightengine response | Preserve the other score; mark missing model result unavailable |
 | IMG-07 | Provider timeout/402/429 | Unavailable/mixed state, never “authentic” |
-| IMG-08 | Search returns older indexed match | Show “earliest observed indexed result,” cite page and date provenance |
-| IMG-09 | Search returns no matches | State limited search coverage, not proof of originality |
-| IMG-10 | Search result repeats same underlying page | Deduplicated match record |
+| IMG-08 | SerpApi returns exact and visual matches | Preserve match type, source URL, image URL, dimensions, and search ID |
+| IMG-09 | SerpApi returns no matches | State limited search coverage, not proof of originality |
+| IMG-10 | SerpApi returns repeated source page | Deduplicate by canonical page URL and image URL while preserving all match evidence |
 | IMG-11 | Cache hit | Zero provider calls and no new credits |
 | IMG-12 | Temporary upload expires | Bytes deleted; hash and permitted assessment metadata retained |
-| IMG-13 | Bing keyword query returns an image candidate with unrelated visual content | Candidate remains `keyword_candidate`, never `near_duplicate_match` |
-| IMG-14 | Bing image call reports documented 5-credit usage | Actual usage is stored as 5 with endpoint and query parameters |
-| IMG-15 | Provider reports more than 99 credits | Result is rejected, anomaly is audited, and user sees a safe provider error |
+| IMG-13 | SerpApi returns exact/visual match page | Match remains provider-reported; no claim that publication date is original creation |
+| IMG-14 | Sightengine combined-model call succeeds | One call; actual operation count persisted and both model scores retained |
+| IMG-15 | SerpApi quota exhausted or 429 | No retry loop; show cached result and remaining provider status if available |
 | IMG-16 | Video/GIF input with photo-only provider | Feature reports unsupported type without a paid call |
 | IMG-17 | Multiple images on one post | No image is sent until one image or explicit all-media action is selected |
-| IMG-18 | Reuse result is based only on a source page text query | UI places it in contextual candidates, not verified visual reuse |
+| IMG-18 | SerpApi result has `exact_matches=false` and no meaningful visual evidence | Do not label exact reuse; retain as a low-confidence visual candidate or omit by ruleset |
+| IMG-19 | API key is present in query string during request | Redaction prevents key from appearing in app logs, traces, errors, or persisted audits |
+| IMG-20 | Sightengine credentials are missing either API user or secret | Integration is unavailable before any provider request |
 
-Complete when the deepfake provider and true visual reverse-search provider have verified contracts or their panels explicitly report unavailable; Bing keyword candidates remain distinct from visual matches; all external results are source-linked; no result overstates originality/authenticity; each ScrapeBadger request is documented/observed below 100 credits; upload/fetch security passes; and automated tests make zero paid calls.
+Complete when Sightengine and SerpApi integrations use their verified schemas; Sightengine's two credentials are configured server-side; actual operations/search usage is recorded; results are cached and source-linked; no result overstates originality/authenticity; any ScrapeBadger request remains below 100 credits (Phase 8 normally makes none); upload/fetch security passes; and automated tests make zero paid calls.
 
 ## 9. Implementation sequence
 
-### Step 1 — Finish provider capability review
+### Step 1 — Verify account readiness and rotate credentials
 
-Update the provider matrix with official documentation for deepfake assessment, image-byte handling, visual reverse search, per-request costs, and retention. Record `Bing Images = keyword search only, fixed 5 credits/request`; do not classify it as reverse search. If no true reverse-image provider is selected, plan the feature status as unavailable while implementing local duplicate checks only where lawful.
+Rotate the credentials shared in chat. Configure server-only `SERPAPI_API_KEY`, `SIGHTENGINE_API_USER`, and `SIGHTENGINE_API_SECRET`. Obtain the missing Sightengine API user ID. Confirm current SerpApi monthly search quota and Sightengine operation quota in their dashboards before any live test. Never print credentials or full SerpApi URLs in logs.
 
 ### Step 2 — Freeze contracts and fixture corpus
 
 Add versioned Zod contracts and small, licensed/synthetic fixtures for exact duplicates, resized/compressed copies, crops, color shifts, and unrelated images. Include source URL/date provenance examples. Verify fixtures can be used in CI and contain no user media.
 
-### Step 3 — Implement safe media descriptor and content hashing
+### Step 3 — Implement safe media descriptor, restricted fetch, and hashing
 
-Create a server-only media adapter that receives media only from a session-owned normalized report. Validate provider host/redirects and image MIME/size before decoding. Use SHA-256 for exact-file identity. Add perceptual hashes only after selecting and pinning the processing library and validating thresholds on fixtures.
+Create a server-only media adapter that receives media only from a session-owned normalized report. Fetch from `pbs.twimg.com` only, validate redirects and resolved IPs, enforce the 12 MB Sightengine limit, sniff supported image MIME, and validate decoded pixel dimensions before processing. Use SHA-256 for local exact-file identity. Add perceptual hashes only after selecting and pinning the processing library and validating thresholds on fixtures.
 
-### Step 4 — Implement local cache and credit audit
+### Step 4 — Implement provider-specific cache and usage audit
 
-Cache by media content hash + operation + provider/model + settings version. Use separate keys for deepfake inference, keyword candidates, and visual reverse search. Record actual credits/cost independently per endpoint. Test that cache hits are zero-new-credit and the under-100 policy rejects an overage response.
+Cache by media content hash/URL + operation + provider/model + settings version. Use distinct caches for Sightengine assessments and SerpApi Lens results. Record Sightengine operations and SerpApi search counts separately. Confirm cache hits cause zero provider usage and that logs/audits redact credentials and signed media URL query strings.
 
-### Step 5 — Add documented Bing keyword candidates (optional enrichment)
+### Step 5 — Add SerpApi Google Lens reverse-image discovery
 
-Add `ScrapeBadgerClient.searchBingImages(query, options)` for `/v1/bing/images` using documented query, market, count, and safe-search parameters. Preserve caller options; document that the official page provides no range for `count`, so use a requested value that has been confirmed against provider docs/account policy and keep fixed documented request price 5 as estimate. Search terms must come from user-confirmed caption, alt text, OCR, or extracted context, and results remain contextual candidates.
+Call SerpApi `engine=google_lens` with the stored media URL, `type=all`, and chosen locale. Preserve `visual_matches`, source metadata, dimensions, and provider exact-match flags. Do not force refresh; provider exact-query cache is free for one hour. Each distinct search consumes one search from the account plan, so provide a user-visible one-image preflight and explicit analyze action.
 
-### Step 6 — Add deepfake provider adapter only after verification
+### Step 6 — Add Sightengine combined deepfake and AI-generated assessment
 
-Define an internal interface with provider, supported input mode, maximum file bytes, model version, raw score, score semantics, actual cost, and retention metadata. Implement a mock adapter first. Add the selected provider only after its documented capabilities, legal/data handling, and credit limits are reviewed.
+POST multipart bytes to `/1.0/check.json` with `models=deepfake,genai` and server-only API user/secret. Validate response shape and persist `type.deepfake`, `type.ai_generated`, `request.id`, timestamp, and actual `request.operations`. If one model fails/missing, keep the other and mark the missing sub-result unavailable. Display the two model outputs separately.
 
-### Step 7 — Implement reverse-image provider adapter or explicit unavailable state
+### Step 7 — Persistence and session-scoped route
 
-Create the provider interface and contract. Do not route Bing Images into this interface as visual reverse search. If no compliant provider is selected, return `unavailable` for reverse image search while preserving exact/near duplicate comparisons available from local cached samples.
+Implement `POST /api/reports/:reportId/media/analyze` with the operation and media key. Read only media from the session-owned cached report; never accept a caller-provided arbitrary URL. Persist separate `deepfake` and `image_reuse` features, one per-provider request audit, source provenance, cache key, usage data, and limitations.
 
-### Step 8 — Persistence and routes
+### Step 8 — Failure handling and quota UX
 
-Implement `POST /api/reports/:reportId/media/analyze` with session ownership and an explicit operation selector: `cached`, `deepfake`, `keyword_candidates`, `reverse_image`, or `all_selected`. Require the body to identify stored media by key/index, not submit an arbitrary external URL. Persist `deepfake` and `image_reuse` separately, plus a per-request audit.
+Before execution, show how many SerpApi searches and Sightengine operations are expected, based on selected photos; use exact usage from previous calls/cache when available. Explain plan quotas when exact remaining usage cannot be read. No provider refresh happens on page load. Handle SerpApi quota errors and Sightengine error codes without automatic retries.
 
 ### Step 9 — UI-ready response and tests
 
-Return assessment, matches/candidates, coverage, sources, per-request cost, cache state, and limitations. Test all states with fixtures, run TypeScript/Vitest/security audit, and manually check that keyword candidates are not presented as visual matches.
+Return two Sightengine scores, SerpApi visual/exact matches, source citations, coverage, both provider usage measures, cache state, and limitations. Test with mocks and fixtures; do not make live paid requests in CI. Manually inspect that provider matches are not worded as original-image creation or claim-truth evidence.

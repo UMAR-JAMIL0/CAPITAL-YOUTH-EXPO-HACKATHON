@@ -1,4 +1,4 @@
-# Provider Capability Matrix — ScrapeBadger Setup
+# Provider Capability Matrix — ScrapeBadger, SerpApi, and Sightengine
 
 | Capability | ScrapeBadger status | Credits/testing status | Evidence |
 |---|---|---|---|
@@ -10,25 +10,26 @@
 | Advanced tweet search | Verified | 11 credits for 10 returned tweets; tested once with count=10 | fixtures/scrapebadger-search.json |
 | Bing web search for claim evidence | Verified from endpoint documentation | Fixed 5 credits per request; `count` is 1–50; no live call made for Phase 7 | https://docs.scrapebadger.com/api-reference/endpoint/bing/search.md |
 | Bing Images keyword search | Verified from endpoint documentation | Fixed 5 credits per request; returns image URL, thumbnail, source page, and dimensions; keyword search only, not reverse-image matching; no live call made | https://docs.scrapebadger.com/api-reference/endpoint/bing/images.md |
+| SerpApi Google Lens | Verified from official docs | Free plan lists 250 searches/month and 50/hour; identical cached searches are free for 1 hour; no live call made | https://serpapi.com/google-lens-api and https://serpapi.com/pricing |
+| Sightengine image models | Verified from official docs | Requires `api_user` and `api_secret`; response returns actual operation usage; free plan lists 2,000 operations/month and 500/day; no live call made | https://sightengine.com/docs/deepfake-detection and https://sightengine.com/docs/ai-generated-image-detection |
 | Pagination | Verified | next_cursor returned; not followed | Phase 1 results |
 | Credit reporting | Verified | X-Credits-Used captured | Phase 1 results |
 | Rate-limit reporting | Verified | X-RateLimit-* headers captured | Phase 1 results |
 | Claim extraction | Pending | Makerend verification required | Phase 1 pending task |
 | Web evidence retrieval | Pending | Makerend verification required | Phase 1 pending task |
-| Image deepfake assessment | Pending | Makerend verification required | Phase 1 pending task |
-| Public-web image reuse | Pending | Image-search provider verification required | Phase 1 pending task |
+| Image deepfake assessment | Sightengine documentation verified | Requires both credentials; operation usage and current account quota must be verified; no live call made | Sightengine deepfake and AI-generated Image docs |
+| Public-web image reuse | SerpApi Google Lens documentation verified | Free plan/search quota documented; no live call made | SerpApi Google Lens docs |
 
-## Provider rules now enforced
+## Provider handling rules
 
-- Server-side x-api-key only.
+- All provider credentials are server-side. ScrapeBadger uses `x-api-key`; SerpApi and Sightengine use their documented authentication fields.
 - No automatic paid retries.
 - No automatic cursor pagination.
-- Maximum four paid calls per analysis job.
-- Maximum 10 list items requested/used in the prototype.
 - 24-hour local cache.
 - Fixtures are the default input for UI and analysis development.
-- Use count=10 for advanced search because it is explicitly documented.
+- No universal application-side ScrapeBadger request/item ceiling; preserve caller parameters and provider limits. The Phase 7 claim route uses Bing Web's documented count range and fixed cost.
 - Phase 7 uses `GET /v1/bing/search` for independent web-result discovery. ScrapeBadger documents a fixed 5-credit cost per request. The Phase 7 application guard rejects any observed `X-Credits-Used` value above 99 and preserves the actual header; no fixed cost is substituted for the header in stored usage.
 - Bing results are contextual citations only. The app does not automatically decide that they support or contradict a claim. A report owner must inspect the source and select its relationship before the result is classified.
 - Bing Images results are keyword candidates, not visual matches; do not present them as reverse-image search.
-- _max_items=10 was verified once for retweeters and latest_tweets; keep it behind a controlled provider option if used in production.
+- Phase 8 plan uses SerpApi Google Lens for visual image reuse discovery and Sightengine `deepfake` plus `genai` models for image assessment; integrations require credential and account-plan validation.
+- Phase 8 records SerpApi search usage and Sightengine `request.operations` independently. These values are not ScrapeBadger credits.

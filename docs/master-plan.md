@@ -169,11 +169,11 @@ Estimated effort: 8–12 focused hours for the full planned phase; prototype imp
 
 ### Phase 8 — Image deepfake and reuse analysis
 
-Separate synthetic/manipulation assessment from image reuse/provenance. Verify image provider contracts, safe image access, retention, and public-web search before using external providers; use perceptual hashes only for duplicate matching.
+Use Sightengine's separate face-deepfake and full-image `genai` models, and SerpApi Google Lens for visual reuse search. Keep local duplicate hashing separate, and enforce provider-specific operation/search budgets, media-host restrictions, retention, and uncertainty.
 
 Detailed plan: docs/phases/phase-8-media-assessment.md
 
-ScrapeBadger Bing Images is verified for keyword image candidates at 5 credits/request; it is not reverse-image search. Deepfake and visual reverse-search providers remain unverified.
+Official provider contracts are verified. Sightengine requires both an API user ID and secret and reports actual operation usage; SerpApi Google Lens uses monthly search quota and caches exact searches for one hour. The provided Sightengine API user ID is still needed before integration. No live calls have been made.
 
 Estimated effort: 12–18 focused hours after provider feasibility checks.
 
