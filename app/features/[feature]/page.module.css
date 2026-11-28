@@ -4,6 +4,29 @@
   color: #182c24;
 }
 
+.historyLink {
+  display: inline-flex;
+  min-height: 35px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #829b70;
+  border-radius: 4px;
+  padding: 0 12px;
+  color: #f8f5eb;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.historyLink:hover {
+  background: #829b70;
+}
+
+.historyLink:focus-visible {
+  outline: 2px solid #d6a04a;
+  outline-offset: 2px;
+}
+
 .topBar {
   display: flex;
   min-height: 62px;

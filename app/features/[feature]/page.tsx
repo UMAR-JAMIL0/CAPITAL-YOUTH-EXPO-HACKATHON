@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import FeatureWorkspace from "../../../components/features/FeatureWorkspace.tsx";
-import WorkspaceNavigation from "../../../components/navigation/WorkspaceNavigation.tsx";
+import ConsoleShell from "../../../components/console/ConsoleShell.tsx";
 import { FEATURE_CATALOG, findFeature } from "../../../lib/features/catalog.ts";
 import styles from "./page.module.css";
 
@@ -14,16 +15,10 @@ export default async function FeaturePage({ params }: { params: Promise<{ featur
   if (!feature) notFound();
 
   return (
-    <main className={styles.appShell}>
-      <header className={styles.topBar}>
-        <a className={styles.brand} href="/" aria-label="X Integrity Investigation home">
-          <span className={styles.brandMark} aria-hidden="true">XI</span>
-          <span>X Integrity</span>
-        </a>
-        <span className={styles.topBarMeta}>INVESTIGATION TOOLKIT</span>
-      </header>
-      <WorkspaceNavigation />
+    <ConsoleShell
+      reportHistoryAction={<Link className={styles.historyLink} href="/#saved-reports">Report history</Link>}
+    >
       <FeatureWorkspace feature={feature} />
-    </main>
+    </ConsoleShell>
   );
 }

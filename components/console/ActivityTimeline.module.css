@@ -1,0 +1,140 @@
+.figure {
+  min-width: 0;
+  margin: 0;
+  color: #e8f1f2;
+}
+
+.plotWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.plot {
+  display: block;
+  width: 100%;
+  min-width: 620px;
+  max-width: 1000px;
+  height: auto;
+  overflow: visible;
+}
+
+.gridLine {
+  stroke: rgba(169, 205, 203, .16);
+  stroke-dasharray: 2 6;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.axisLabel {
+  fill: #8fa5a8;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.area {
+  fill-opacity: .16;
+  stroke: none;
+  animation: areaReveal 500ms both ease-out;
+}
+
+.seriesLine {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1600;
+  stroke-dashoffset: 1600;
+  animation: lineReveal 950ms both cubic-bezier(.2, .7, .2, 1);
+}
+
+.point {
+  stroke: #101c20;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  transition: r 140ms ease;
+}
+
+.point:hover {
+  r: 5;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin: 0;
+  padding: 7px 0 0 58px;
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: #a8babc;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.legend i {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 7px currentColor;
+}
+
+.empty {
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  border: 1px dashed rgba(169, 205, 203, .2);
+  border-radius: 5px;
+  color: #8fa5a8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.emptyMark {
+  width: 7px;
+  height: 25px;
+  flex: 0 0 7px;
+  border-left: 1px solid #f2c66d;
+  transform: skew(-18deg);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@keyframes lineReveal {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes areaReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 560px) {
+  .legend { gap: 7px 12px; padding-left: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .area,
+  .seriesLine { animation: none; }
+  .seriesLine { stroke-dasharray: none; stroke-dashoffset: 0; }
+  .point { transition: none; }
+}

@@ -15,6 +15,15 @@ export function rememberActiveReport(report: ActiveReport): void {
   }
 }
 
+export function forgetActiveReport(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(ACTIVE_REPORT_KEY);
+  } catch {
+    // A stale stored report should not block starting a new investigation.
+  }
+}
+
 export function readActiveReport(): ActiveReport | null {
   if (typeof window === "undefined") return null;
   try {

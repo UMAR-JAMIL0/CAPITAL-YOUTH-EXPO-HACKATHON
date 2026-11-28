@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { ActiveReport } from "../../lib/client/active-report.ts";
-import { readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
+import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
 import type { Claim, ClaimEvidence } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
@@ -82,9 +82,7 @@ function date(value: unknown): string {
 }
 
 function normalizeFeatureError(message: string): string {
-  if (message.includes("NEXT_PUBLIC_SUPABASE") || message.includes("SUPABASE_SERVICE_ROLE_KEY") || message.includes("invalid_environment")) {
-    return "Post-based analysis is unavailable because production report storage is not configured. Add the Supabase project URL, anon key, and service-role key to Vercel, then redeploy.";
-  }
+  if (message.includes("invalid_environment")) return "The analysis service is not configured.";
   return message.replaceAll("_", " ");
 }
 
@@ -109,6 +107,21 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     if (saved) {
       setActiveReport(saved);
       setPostUrl(saved.url);
+      if (isAccount) {
+        try {
+          setAccountName(new URL(saved.url).pathname.split("/").filter(Boolean)[0]?.replace(/^@/, "") ?? "");
+        } catch {
+          setAccountName("");
+        }
+      } else if (!isAccount) {
+        void loadReportDetails(saved.reportId).catch((cause) => {
+          forgetActiveReport();
+          setActiveReport(null);
+          setNotice(cause instanceof Error && cause.message.includes("report_not_found")
+            ? "The previous report is not available in this project. Start a new investigation."
+            : "The saved report could not be loaded.");
+        });
+      }
     }
     if (!isAccount) {
       void fetch("/api/health", { cache: "no-store" }).then((response) => {
@@ -297,8 +310,8 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
       {storageUnavailable && !isAccount && (
         <div className={styles.configurationNotice} role="status">
-          <strong>Post report storage is unavailable in production.</strong>
-          <span>Configure the Supabase project URL, anon key, and service-role key in Vercel before post-based analyses can run.</span>
+          <strong>Post report storage is unavailable.</strong>
+          <span>The report service did not respond. Try loading the report again later.</span>
         </div>
       )}
 
