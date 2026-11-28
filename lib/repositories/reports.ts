@@ -10,6 +10,7 @@ import type {
 import type { AnalysisResult } from "../contracts/analysis.ts";
 
 import { reportRecordSchema, reportHistorySummarySchema } from "../contracts/reports.ts";
+import { normalizeDatabaseTimestamp, normalizeNullableDatabaseTimestamp } from "./timestamps.ts";
 
 type UUID = string;
 
@@ -66,8 +67,8 @@ function mapReportRow(row: Record<string, unknown>): ReportRecord {
     coverage: row.coverage ?? {},
     creditsUsed: row.credits_used ?? 0,
     rateLimit: row.rate_limit ?? {},
-    createdAt: row.created_at,
-    completedAt: row.completed_at ?? null,
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
+    completedAt: normalizeNullableDatabaseTimestamp(row.completed_at),
   };
   return reportRecordSchema.parse(mapped);
 }
@@ -156,8 +157,8 @@ export async function listReportsForSession(
     status: row.status,
     overallStatus: row.overall_status ?? null,
     creditsUsed: row.credits_used ?? 0,
-    createdAt: row.created_at,
-    completedAt: row.completed_at ?? null,
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
+    completedAt: normalizeNullableDatabaseTimestamp(row.completed_at),
   }));
 }
 

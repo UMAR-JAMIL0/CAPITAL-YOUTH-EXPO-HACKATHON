@@ -79,9 +79,11 @@ describe("Phase 2 report repository", () => {
     state.inserted.length = 0;
     state.upserted.length = 0;
     state.reads.length = 0;
+    reportRow.created_at = "2024-01-01T00:00:00.000Z";
   });
 
   it("creates a report shell with session and canonical URL", async () => {
+    reportRow.created_at = "2026-11-28 10:44:23.925211+00";
     const result = await createReportShell({
       sessionId: "00000000-0000-4000-8000-000000000002",
       inputUrl: "https://x.com/example/status/123",
@@ -90,6 +92,7 @@ describe("Phase 2 report repository", () => {
       configSnapshot: { contractVersion: 1 },
     });
     expect(result.id).toBe(reportRow.id);
+    expect(result.createdAt).toBe("2026-11-28T10:44:23.925Z");
     expect(state.inserted[0].table).toBe("analysis_reports");
     expect((state.inserted[0].values as Record<string, unknown>).session_id).toBe(
       reportRow.session_id,

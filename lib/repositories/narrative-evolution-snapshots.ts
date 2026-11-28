@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 
 export type NarrativeQueryType = "Latest" | "Top" | "Media";
 
@@ -45,9 +46,9 @@ function mapRow(row: Record<string, unknown>): NarrativeEvolutionSnapshot {
     creditsUsed: typeof row.credits_used === "number" ? row.credits_used : null,
     httpStatus: Number(row.http_status ?? 200),
     rateLimit: row.rate_limit && typeof row.rate_limit === "object" ? row.rate_limit as Record<string, unknown> : {},
-    fetchedAt: String(row.fetched_at),
-    expiresAt: String(row.expires_at),
-    createdAt: String(row.created_at),
+    fetchedAt: normalizeDatabaseTimestamp(row.fetched_at),
+    expiresAt: normalizeDatabaseTimestamp(row.expires_at),
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
   };
 }
 

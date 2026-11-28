@@ -143,6 +143,64 @@ describe("Phase 8 media assessment orchestration", () => {
     });
   });
 
+  it("reuses only exact local SHA-256 matches without calling providers", async () => {
+    const hash = image.sha256;
+    const cachedDeepfake = {
+      version: 1 as const,
+      status: "assessment_available" as const,
+      mediaIndex: 1,
+      mediaKey: "media-photo-2",
+      models: {
+        deepfake: { status: "available" as const, score: 0.21 },
+        aiGenerated: { status: "available" as const, score: 0.08 },
+      },
+      provider: "sightengine" as const,
+      modelSet: ["deepfake", "genai"] as ["deepfake", "genai"],
+      requestId: "sight-cached",
+      operations: 3,
+      processing: { sha256: hash, mimeType: image.mimeType, byteLength: image.byteLength, width: image.width, height: image.height },
+      fetchedAt: "2026-11-28T10:00:00.000Z",
+      cacheHit: false,
+      limitations: ["model_scores_are_signals_not_authenticity_proof"],
+    };
+    const exactRun = { reportId: state.report.id, mediaIndex: 0, contentHash: hash };
+    const differentFileRun = { reportId: state.report.id, mediaIndex: 2, contentHash: "c".repeat(64) };
+    state.cached.normalizedResult.post.media.push({
+      mediaKey: "media-photo-2",
+      type: "photo",
+      url: "https://pbs.twimg.com/media/photo-2?format=jpg",
+      previewImageUrl: "https://pbs.twimg.com/media/photo-2?format=jpg&name=small",
+      width: 64,
+      height: 64,
+      durationMs: null,
+      altText: "Flooded street",
+    });
+    const deps = {
+      ...dependencies(),
+      getCache: vi.fn(async () => ({ provider: "sightengine", operation: "deepfake_assessment", result: cachedDeepfake }) as any),
+      findExactFiles: vi.fn(async () => [exactRun, differentFileRun] as any),
+      getEnv: vi.fn(() => ({ SIGHTENGINE_API_USER: "", SIGHTENGINE_API_SECRET: "", SERPAPI_API_KEY: "" }) as AppEnv),
+    };
+
+    const result = await runMediaAssessmentForReport(state.report.id, "00000000-0000-4000-8000-000000000002", { action: "refresh", mediaIndex: 1 }, deps);
+
+    expect(result?.imageReuse.status).toBe("matches_found");
+    expect(result?.imageReuse.matches).toEqual([
+      expect.objectContaining({
+        id: `local-sha256-${hash}-0`,
+        matchKind: "exact_file_match",
+        source: "Local SHA-256 comparison",
+        provenance: "local_sha256",
+      }),
+    ]);
+    expect(deps.findExactFiles).toHaveBeenCalledWith(state.report.id, hash, 1);
+    expect(deps.downloadImage).not.toHaveBeenCalled();
+    expect(deps.analyzeDeepfake).not.toHaveBeenCalled();
+    expect(deps.searchImage).not.toHaveBeenCalled();
+    expect(result?.providerUsage.serpapi.requests).toBe(0);
+    expect(result?.providerUsage.sightengine.requests).toBe(0);
+  });
+
   it("keeps cached analysis provider-free and reports unsupported media without calls", async () => {
     const deps = dependencies();
     const cached = await runMediaAssessmentForReport(state.report.id, "00000000-0000-4000-8000-000000000002", { action: "cached", mediaIndex: 0 }, deps);

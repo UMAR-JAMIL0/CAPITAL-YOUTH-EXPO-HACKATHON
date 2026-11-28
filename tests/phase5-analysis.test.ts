@@ -36,6 +36,38 @@ describe("Phase 5 pure analyzers", () => {
     expect(result.observed.velocityAvailable).toBe(false);
   });
 
+  it("returns elevated post boost signals from in-memory participant and metric samples", () => {
+    const participants = Array.from({ length: 5 }, (_, index) => account(`participant-${index}`));
+    const repeatedWording = "Coordinated update confirms the same developing public event details";
+    const replies = participants.map((author, index) => tweet(`reply-${index}`, author, repeatedWording, index + 1));
+    const quotes = participants.map((author, index) => tweet(`quote-${index}`, author, repeatedWording, index + 6));
+    const result = analyzePostBoost({
+      inputType: "post",
+      post: tweet("p", account("root", "author"), "a focal post", 0),
+      retweeters: participants,
+      replies,
+      quotes,
+      metricSnapshots: [
+        { capturedAt: "2026-11-28T00:00:00.000Z", metrics: { favorites: 10, reposts: 5, replies: 5, quotes: 5, views: 100 } },
+        { capturedAt: "2026-11-28T00:10:00.000Z", metrics: { favorites: 20, reposts: 10, replies: 10, quotes: 10, views: 200 } },
+      ],
+    });
+
+    expect(result.status).toBe("elevated_boost_signals");
+    expect(result.score).toBeGreaterThanOrEqual(65);
+    expect(result.factorScores.timing).toBe(100);
+    expect(result.factorScores.concentration).toBe(100);
+    expect(result.factorScores.contentTemplating).toBe(100);
+    expect(result.factorScores.crossSurfaceOverlap).toBe(100);
+    expect(result.observed.velocityAvailable).toBe(true);
+    expect(result.evidence.map((item) => item.code)).toEqual(expect.arrayContaining([
+      "boost_timing",
+      "participant_concentration",
+      "boost_templating",
+      "cross_surface_overlap",
+    ]));
+  });
+
   it("validates a complete Phase 5 result", () => {
     const root = account("root", "author");
     const related = Array.from({ length: 8 }, (_, index) => tweet(`t${index}`, account(`a${index}`), `varied narrative wording ${index} with enough detail`, index * 60));

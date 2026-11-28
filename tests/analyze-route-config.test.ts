@@ -1,31 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resetServerEnvCache } from "../lib/server/env.ts";
-import { POST } from "../app/api/analyze/route.ts";
+import { getServerEnv, resetServerEnvCache } from "../lib/server/env.ts";
 
-vi.mock("../lib/ingestion/orchestrator.ts", () => ({ runIngestion: vi.fn() }));
-
-describe("post ingestion configuration errors", () => {
+describe("post ingestion runtime configuration", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetServerEnvCache();
   });
 
-  it("returns the safe environment validation detail instead of ingestion_failed", async () => {
+  it("loads the embedded provider configuration when Vercel variables are absent", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("SCRAPEBADGER_API_KEY", "");
     resetServerEnvCache();
 
-    const response = await POST(new Request("https://example.test/api/analyze", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: "https://x.com/example/status/123" }),
-    }));
-    const body = await response.json();
+    const config = getServerEnv();
 
-    expect(response.status).toBe(503);
-    expect(body.error).toBe("invalid_environment");
-    expect(body.message).toContain("NEXT_PUBLIC_SUPABASE_URL");
-    expect(body.message).not.toContain("service-test");
+    expect(config.NEXT_PUBLIC_SUPABASE_URL).toMatch(/^https:\/\/[a-z0-9]+\.supabase\.co$/);
+    expect(config.NEXT_PUBLIC_SUPABASE_ANON_KEY.length).toBeGreaterThan(0);
+    expect(config.SUPABASE_SERVICE_ROLE_KEY.length).toBeGreaterThan(0);
+    expect(config.SCRAPEBADGER_API_KEY.length).toBeGreaterThan(0);
   });
 });

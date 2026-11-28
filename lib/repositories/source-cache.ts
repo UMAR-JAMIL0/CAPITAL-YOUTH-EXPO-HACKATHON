@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 import {
   coverageSchema,
   sourceMetaSchema,
@@ -61,9 +62,9 @@ function mapRow(row: Record<string, unknown>): CachedSource {
     coverage,
     limitations: Array.isArray(row.limitations) ? row.limitations.map(String) : [],
     creditsUsed: Number(row.credits_used ?? 0),
-    fetchedAt: String(row.fetched_at),
-    expiresAt: String(row.expires_at),
-    lastUsedAt: String(row.last_used_at),
+    fetchedAt: normalizeDatabaseTimestamp(row.fetched_at),
+    expiresAt: normalizeDatabaseTimestamp(row.expires_at),
+    lastUsedAt: normalizeDatabaseTimestamp(row.last_used_at),
   };
 }
 

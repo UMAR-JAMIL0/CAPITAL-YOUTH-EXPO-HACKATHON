@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 
 export type MediaAssessmentRunRecord = {
   id: string;
@@ -39,8 +40,8 @@ function mapRow(row: Record<string, unknown>): MediaAssessmentRunRecord {
     usageUnit: row.usage_unit === "operations" ? "operations" : "searches",
     httpStatus: typeof row.http_status === "number" ? row.http_status : null,
     errorCode: typeof row.error_code === "string" ? row.error_code : null,
-    fetchedAt: String(row.fetched_at),
-    expiresAt: String(row.expires_at),
+    fetchedAt: normalizeDatabaseTimestamp(row.fetched_at),
+    expiresAt: normalizeDatabaseTimestamp(row.expires_at),
   };
 }
 

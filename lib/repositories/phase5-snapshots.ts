@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 
 export type Phase5SnapshotInput = {
   reportId: string;
@@ -43,9 +44,9 @@ function mapRow(row: Record<string, unknown>): Phase5SnapshotRecord {
     normalizedSnapshot: row.normalized_snapshot ?? {},
     requestAuditIds: Array.isArray(row.request_audit_ids) ? row.request_audit_ids.map(String) : [],
     creditsUsed: Number(row.credits_used ?? 0),
-    capturedAt: String(row.captured_at),
-    expiresAt: String(row.expires_at),
-    createdAt: String(row.created_at),
+    capturedAt: normalizeDatabaseTimestamp(row.captured_at),
+    expiresAt: normalizeDatabaseTimestamp(row.expires_at),
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
   };
 }
 

@@ -7,8 +7,8 @@ export async function GET() {
   try {
     const env = getServerEnv();
     const optionalMissing = [
-      !env.MAKEREND_BASE_URL || !env.MAKEREND_API_KEY ? "makerend" : null,
-      !env.IMAGE_SEARCH_BASE_URL || !env.IMAGE_SEARCH_API_KEY ? "image_search" : null,
+      !env.SERPAPI_API_KEY ? "serpapi" : null,
+      !env.SIGHTENGINE_API_USER || !env.SIGHTENGINE_API_SECRET ? "sightengine" : null,
     ].filter((value): value is string => value !== null);
 
     return NextResponse.json({

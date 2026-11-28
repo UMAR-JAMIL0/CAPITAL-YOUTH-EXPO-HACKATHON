@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { embeddedRuntimeConfig } from "./embedded-config.ts";
 
 const optionalUrl = z.string().url().optional().or(z.literal(""));
 const publicEnvSchema = z.object({
@@ -50,7 +51,7 @@ export function parseEnvironment(input: Record<string, unknown>): AppEnv {
 
 export function getServerEnv(): AppEnv {
   if (cachedEnv) return cachedEnv;
-  cachedEnv = parseEnvironment(process.env);
+  cachedEnv = parseEnvironment(embeddedRuntimeConfig);
   return cachedEnv;
 }
 

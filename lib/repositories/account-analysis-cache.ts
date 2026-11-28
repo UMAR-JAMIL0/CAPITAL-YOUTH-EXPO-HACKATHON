@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 
 export type ProviderRequestAuditInput = {
   accountCacheKey?: string | null;
@@ -94,9 +95,9 @@ function mapAuditRow(row: Record<string, unknown>): ProviderRequestAuditRecord {
     creditsUsed: typeof row.credits_used === "number" ? row.credits_used : 0,
     itemCount: typeof row.item_count === "number" ? row.item_count : null,
     responseBytes: typeof row.response_bytes === "number" ? row.response_bytes : null,
-    fetchedAt: String(row.fetched_at),
+    fetchedAt: normalizeDatabaseTimestamp(row.fetched_at),
     errorCode: row.error_code ? String(row.error_code) : null,
-    createdAt: String(row.created_at),
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
   };
 }
 
@@ -116,10 +117,10 @@ function mapAccountCacheRow(row: Record<string, unknown>): AccountAnalysisCacheR
         : {},
     totalCreditsUsed: Number(row.total_credits_used ?? 0),
     requestCount: Number(row.request_count ?? 0),
-    fetchedAt: String(row.fetched_at),
-    expiresAt: String(row.expires_at),
-    lastUsedAt: String(row.last_used_at),
-    createdAt: String(row.created_at),
+    fetchedAt: normalizeDatabaseTimestamp(row.fetched_at),
+    expiresAt: normalizeDatabaseTimestamp(row.expires_at),
+    lastUsedAt: normalizeDatabaseTimestamp(row.last_used_at),
+    createdAt: normalizeDatabaseTimestamp(row.created_at),
   };
 }
 
