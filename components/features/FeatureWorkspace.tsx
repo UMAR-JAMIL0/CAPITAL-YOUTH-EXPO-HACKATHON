@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { ActiveReport } from "../../lib/client/active-report.ts";
 import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
 import { readFeatureReportHistory, recordFeatureReportUse, type FeatureReportHistoryEntry } from "../../lib/client/feature-report-history.ts";
+import { clearClaimVerificationSnapshot, readClaimVerificationSnapshot, saveClaimVerificationSnapshot, type ClaimVerificationSnapshot } from "../../lib/client/claim-verification-session.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
 import type { Claim, ClaimEvidence, ClaimVerificationResult } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
@@ -132,6 +133,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [narrativeQuery, setNarrativeQuery] = useState("");
   const [narrativeCount, setNarrativeCount] = useState(20);
   const [claimAction, setClaimAction] = useState<string | null>(null);
+  const [claimSavedReportId, setClaimSavedReportId] = useState<string | null>(null);
   const [claimProgress, setClaimProgress] = useState<{ current: number; total: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +141,12 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [storageUnavailable, setStorageUnavailable] = useState(false);
 
   useEffect(() => {
-    const saved = readActiveReport();
+    const savedClaim = feature.slug === "claim-verification" ? readClaimVerificationSnapshot() : null;
+    if (savedClaim) setClaimSavedReportId(savedClaim.reportId);
+    const activeReportPointer = readActiveReport();
+    const saved: ActiveReport | null = savedClaim
+      ? { reportId: savedClaim.reportId, url: savedClaim.url, inputType: "post" }
+      : activeReportPointer;
     if (saved) {
       setActiveReport(saved);
       setPostUrl(saved.url);
@@ -150,9 +157,15 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
           setAccountName("");
         }
       } else if (!isAccount) {
-        void loadReportDetails(saved.reportId).catch((cause) => {
+        void loadReportDetails(saved.reportId).then(() => {
+          if (savedClaim) setNotice("Your last claim verification was restored from this browser tab.");
+        }).catch((cause) => {
           forgetActiveReport();
           setActiveReport(null);
+          if (feature.slug === "claim-verification" && savedClaim) {
+            clearClaimVerificationSnapshot();
+            setClaimSavedReportId(null);
+          }
           setNotice(cause instanceof Error && cause.message.includes("report_not_found")
             ? "The previous report is not available in this project. Start a new investigation."
             : "The saved report could not be loaded.");
@@ -192,8 +205,36 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     if (loaded.inputType === "post") {
       setPostHistory(recordFeatureReportUse(feature.slug, { reportId: loaded.id, url: loaded.canonicalUrl, inputType: loaded.inputType }));
     }
+    if (feature.slug === "claim-verification") {
+      const savedClaim = readClaimVerificationSnapshot();
+      if (savedClaim?.reportId === loaded.id) {
+        setResult(savedClaim.result);
+        setClaimSavedReportId(savedClaim.reportId);
+      } else {
+        if (savedClaim) clearClaimVerificationSnapshot();
+        setClaimSavedReportId(null);
+        setResult(null);
+      }
+    }
     setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
     return loaded;
+  }
+
+  function saveClaimResult(value: ClaimRun, reportId = report?.id, reportUrl = report?.canonicalUrl): void {
+    setResult(value);
+    if (feature.slug !== "claim-verification" || !reportId || !reportUrl) return;
+    const snapshot: ClaimVerificationSnapshot = { reportId, url: reportUrl, result: value };
+    if (saveClaimVerificationSnapshot(snapshot)) setClaimSavedReportId(reportId);
+  }
+
+  function clearSavedClaimResult(): void {
+    clearClaimVerificationSnapshot();
+    setClaimSavedReportId(null);
+    setResult(null);
+    setClaimAction(null);
+    setClaimProgress(null);
+    setError(null);
+    setNotice("Saved claim verification cleared from this browser tab.");
   }
 
   async function refreshAccountHistory(): Promise<void> {
@@ -207,7 +248,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setBusy("prepare");
     setError(null);
     setNotice(null);
-    setResult(null);
+    if (feature.slug !== "claim-verification") setResult(null);
     try {
       if (activeReportMatchesInput && activeReport) {
         await loadReportDetails(activeReport.reportId);
@@ -267,8 +308,14 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setBusy(action);
     setError(null);
     setNotice(null);
-    setResult(null);
-    if (feature.slug === "claim-verification") setClaimProgress({ current: 0, total: 0 });
+    if (feature.slug === "claim-verification") {
+      clearClaimVerificationSnapshot();
+      setClaimSavedReportId(null);
+      setResult(null);
+      setClaimProgress({ current: 0, total: 0 });
+    } else {
+      setResult(null);
+    }
     try {
       let response: Response;
       if (feature.slug === "claim-verification") {
@@ -276,7 +323,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         const payload = await requestJson<{ result: ClaimRun } & ApiError>(response);
         let currentResult = payload.result;
         const checkableClaims = currentResult.claims.filter((claim) => claim.checkability === "checkable");
-        setResult(currentResult);
+        saveClaimResult(currentResult);
         setClaimProgress({ current: 0, total: checkableClaims.length });
 
         if (checkableClaims.length === 0) {
@@ -294,7 +341,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
             }));
             currentResult = searchedPayload.result;
             searched += 1;
-            setResult(currentResult);
+            saveClaimResult(currentResult);
             setClaimAction(null);
 
             if (currentResult.limitations.includes("deepseek_api_key_missing")) {
@@ -406,7 +453,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         headers: { "content-type": "application/json" },
         body: JSON.stringify(query.trim() ? { query: query.trim(), count: 10 } : { count: 10 }),
       }));
-      setResult(response.result);
+      saveClaimResult(response.result);
       const audits = response.result.providerUsage.requestAudits.slice(-2);
       const cacheOnly = audits.length > 0 && audits.every((audit) => audit.cacheHit);
       if (response.result.limitations.includes("deepseek_api_key_missing")) {
@@ -438,7 +485,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ evidenceRelations }),
       }));
-      setResult(response.result);
+      saveClaimResult(response.result);
       setNotice("Evidence review saved to this report.");
     } catch (cause) {
       setError(normalizeFeatureError(cause instanceof Error ? cause.message : "claim_review_failed"));
@@ -519,6 +566,9 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
             {feature.slug === "narrative-evolution" ? <>
               <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("cached_analysis")}>{busy === "cached_analysis" ? <><span className={styles.spinner} /> Analyzing</> : "Analyze saved snapshots"}</button>
               <button className={styles.secondaryButton} type="button" disabled={!report || !narrativeQuery.trim() || busy !== null} onClick={() => void runPostFeature("refresh")}>{busy === "refresh" ? <><span className={styles.spinner} /> Searching</> : "Search and refresh"}</button>
+            </> : feature.slug === "claim-verification" ? <>
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
+              {(claimSavedReportId !== null || result !== null) && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedClaimResult}>Clear saved verification</button>}
             </> : feature.mode === "media" ? <>
               <button className={styles.primaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("cached")}>{busy === "cached" ? <><span className={styles.spinner} /> Checking cache</> : "Check saved assessment"}</button>
               <button className={styles.secondaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("refresh_media")}>{busy === "refresh_media" ? <><span className={styles.spinner} /> Assessing</> : "Run provider assessment"}</button>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FEATURE_CATALOG } from "../lib/features/catalog.ts";
 import { readActiveReport, sameReportUrl } from "../lib/client/active-report.ts";
 import { readFeatureReportHistory, recordFeatureReportUse } from "../lib/client/feature-report-history.ts";
+import { clearClaimVerificationSnapshot, readClaimVerificationSnapshot, saveClaimVerificationSnapshot } from "../lib/client/claim-verification-session.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,5 +48,43 @@ describe("feature workspaces", () => {
 
     expect(reordered.map((item) => item.reportId)).toEqual(["report-1", "report-2"]);
     expect(readFeatureReportHistory("narrative-evolution").map((item) => item.reportId)).toEqual(["report-1"]);
+  });
+
+  it("keeps the latest claim result in this tab until it is replaced or cleared", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", { sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => { store.delete(key); },
+    } });
+
+    const result = {
+      version: 1 as const,
+      status: "insufficient_data" as const,
+      postId: "post-1",
+      extractionVersion: "test-v1",
+      claims: [],
+      evidence: [],
+      providerUsage: {
+        provider: "deepseek",
+        requestCount: 0,
+        creditsUsed: null,
+        documentedCreditsPerRequest: null,
+        maxCreditsPerRequest: 100,
+        requestsOverLimit: 0,
+        requestAudits: [],
+      },
+      limitations: [],
+    };
+    const first = { reportId: "report-1", url: "https://x.com/user/status/1", result };
+    expect(saveClaimVerificationSnapshot(first)).toBe(true);
+    expect(readClaimVerificationSnapshot()).toEqual(first);
+
+    const second = { ...first, reportId: "report-2", url: "https://x.com/user/status/2" };
+    saveClaimVerificationSnapshot(second);
+    expect(readClaimVerificationSnapshot()).toEqual(second);
+
+    clearClaimVerificationSnapshot();
+    expect(readClaimVerificationSnapshot()).toBeNull();
   });
 });
