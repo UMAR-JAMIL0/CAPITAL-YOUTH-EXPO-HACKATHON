@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { AccountBehaviorAssessment, AccountBehaviorGraph, AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
 import type { NormalizedAccount, NormalizedTweet } from "../../lib/contracts/source.ts";
+import { clearFeatureResultSnapshot, readFeatureResultSnapshot, saveFeatureResultSnapshot, validateFeatureResult } from "../../lib/client/feature-result-session.ts";
 import AccountSemanticGraph from "./AccountSemanticGraph.tsx";
 import styles from "./AccountBehaviorWorkspace.module.css";
 
@@ -104,6 +105,15 @@ export default function AccountBehaviorWorkspace() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    const saved = readFeatureResultSnapshot("account-behavior");
+    const savedResult = saved ? validateFeatureResult("account-behavior", saved.result) : null;
+    if (saved && savedResult) {
+      setAccountName(saved.input);
+      setResponse(savedResult as AccountResponse);
+      setNotice("Last account assessment restored from this browser tab.");
+    } else if (saved) {
+      clearFeatureResultSnapshot("account-behavior");
+    }
     void fetch("/api/accounts/history?limit=20", { cache: "no-store" })
       .then((result) => requestJson<{ data?: AccountHistoryItem[] }>(result))
       .then((payload) => setHistory(Array.isArray(payload.data) ? payload.data : []))
@@ -134,6 +144,12 @@ export default function AccountBehaviorWorkspace() {
       }));
       setResponse(payload);
       setAccountName(payload.username);
+      saveFeatureResultSnapshot("account-behavior", {
+        input: payload.username,
+        reportId: null,
+        savedAt: new Date().toISOString(),
+        result: payload,
+      });
       setNotice(payload.source === "cache" || payload.source === "local_cache" || payload.source === "session_history"
         ? "Saved assessment loaded. No provider request was made."
         : `Analysis complete · ${payload.requestCount} provider requests · ${payload.totalCreditsUsed} reported credits.`);
@@ -148,7 +164,7 @@ export default function AccountBehaviorWorkspace() {
 
   function openHistory(item: AccountHistoryItem) {
     setAccountName(item.username);
-    setResponse({
+    const savedResponse: AccountResponse = {
       source: "session_history",
       username: item.username,
       providerAccountId: item.providerAccountId,
@@ -160,9 +176,23 @@ export default function AccountBehaviorWorkspace() {
       requestCount: item.requestCount,
       fetchedAt: item.fetchedAt,
       expiresAt: item.expiresAt,
+    };
+    setResponse(savedResponse);
+    saveFeatureResultSnapshot("account-behavior", {
+      input: item.username,
+      reportId: null,
+      savedAt: new Date().toISOString(),
+      result: savedResponse,
     });
     setError(null);
     setNotice("Saved account assessment loaded. Run a fresh check to refresh profile fields.");
+  }
+
+  function clearSavedResult() {
+    clearFeatureResultSnapshot("account-behavior");
+    setResponse(null);
+    setError(null);
+    setNotice("Last account assessment cleared from this browser tab.");
   }
 
   return (
@@ -196,7 +226,7 @@ export default function AccountBehaviorWorkspace() {
 
       {response && result && (
         <section className={styles.results} data-state={isElevated ? "elevated" : "normal"}>
-          <div className={styles.resultHeader}><div><span className={styles.sectionKicker}>ACCOUNT SNAPSHOT · {response.source.replaceAll("_", " ")}</span><h2>@{response.username}</h2><p>{result.aggregate.summary}</p></div><div className={`${styles.verdict} ${isElevated ? styles.verdictAlert : styles.verdictNormal}`}><span>{assessment?.score == null ? "INSUFFICIENT DATA" : isElevated ? "BOT SIGNAL" : "HUMAN BASELINE"}</span><strong>{assessment?.score == null ? "—" : `${Math.round(assessment.score)} / 100`}</strong><small>{label(assessment?.label)}</small></div></div>
+          <div className={styles.resultHeader}><div><span className={styles.sectionKicker}>ACCOUNT SNAPSHOT · {response.source.replaceAll("_", " ")}</span><h2>@{response.username}</h2><p>{result.aggregate.summary}</p></div><div className={`${styles.verdict} ${isElevated ? styles.verdictAlert : styles.verdictNormal}`}><span>{assessment?.score == null ? "INSUFFICIENT DATA" : isElevated ? "BOT SIGNAL" : "HUMAN BASELINE"}</span><strong>{assessment?.score == null ? "—" : `${Math.round(assessment.score)} / 100`}</strong><small>{label(assessment?.label)}</small><button className={styles.clearResultButton} type="button" onClick={clearSavedResult} disabled={busy !== null}>Clear saved result</button></div></div>
           <div className={styles.metricStrip}><div><span>Profile created</span><strong>{date(profile?.createdAt)}</strong></div><div><span>Observed posts</span><strong>{number(assessment?.dataCoverage.activityPosts)}</strong></div><div><span>Signal groups</span><strong>{signalGroups} / 5</strong></div><div><span>High-likelihood accounts</span><strong>{highSignalCount} / {result.analyzedAccountCount}</strong></div></div>
           <div className={styles.bodyGrid}><div className={styles.graphColumn}><AccountSemanticGraph assessment={assessment} profile={profile} graph={response.graph} threshold={AUTOMATION_THRESHOLD} /></div><aside className={styles.profileCard}><div className={styles.profileTop}>{profile?.profileImageUrl ? <img src={profile.profileImageUrl} alt="" /> : <span className={styles.profileAvatar}>{initial(profile?.displayName ?? response.username)}</span>}<div><strong>{profile?.displayName || response.username}</strong><span>@{response.username}</span></div></div><p className={styles.bio}>{profile?.description || "No public profile description was returned."}</p><dl className={styles.profileFacts}><div><dt>Created</dt><dd>{date(profile?.createdAt, { month: "short", day: "numeric", year: "numeric" })}</dd></div><div><dt>Followers</dt><dd>{number(profile?.followersCount)}</dd></div><div><dt>Following</dt><dd>{number(profile?.followingCount)}</dd></div><div><dt>Posts</dt><dd>{number(profile?.tweetCount)}</dd></div><div><dt>Verified</dt><dd>{profile?.verified || profile?.blueVerified ? "Yes" : profile?.verified === false || profile?.blueVerified === false ? "No" : "Unknown"}</dd></div></dl><div className={styles.coverage}><div><span>Confidence</span><strong>{assessment ? `${Math.round(assessment.confidence * 100)}%` : "—"}</strong></div><div className={styles.coverageTrack}><span style={{ width: `${Math.round((assessment?.confidence ?? 0) * 100)}%` }} /></div></div><p className={styles.profileMeta}>Fetched {dateTime(response.fetchedAt)} · {response.totalCreditsUsed} credits · {response.requestCount} requests</p></aside></div>
           {recentTweets.length > 0 && <section className={styles.activity}><div className={styles.activityHead}><div><span className={styles.sectionKicker}>ACTIVITY SAMPLE</span><h3>Recent public posts</h3></div><span>{recentTweets.length} sampled</span></div><div className={styles.tweetGrid}>{recentTweets.map((tweet) => <article className={styles.tweet} key={tweet.providerId}><p>{tweet.text || "Empty post text"}</p><time>{dateTime(tweet.createdAt)}</time><div><span>{number(tweet.metrics.reposts)} reposts</span><span>{number(tweet.metrics.favorites)} likes</span></div></article>)}</div></section>}

@@ -3,6 +3,7 @@ import { FEATURE_CATALOG } from "../lib/features/catalog.ts";
 import { readActiveReport, sameReportUrl } from "../lib/client/active-report.ts";
 import { readFeatureReportHistory, recordFeatureReportUse } from "../lib/client/feature-report-history.ts";
 import { clearClaimVerificationSnapshot, readClaimVerificationSnapshot, saveClaimVerificationSnapshot } from "../lib/client/claim-verification-session.ts";
+import { clearFeatureResultSnapshot, readFeatureResultSnapshot, saveFeatureResultSnapshot, validateFeatureResult } from "../lib/client/feature-result-session.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,5 +87,30 @@ describe("feature workspaces", () => {
 
     clearClaimVerificationSnapshot();
     expect(readClaimVerificationSnapshot()).toBeNull();
+  });
+
+  it("stores feature results separately by tab and validates restored payloads", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", { sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+    } });
+
+    const narrativeSnapshot = {
+      reportId: "report-narrative",
+      input: "https://x.com/user/status/1",
+      savedAt: "2026-11-29T10:00:00.000Z",
+      result: { source: "invalid", result: {}, providerUsage: {} },
+    };
+    expect(saveFeatureResultSnapshot("narrative-evolution", narrativeSnapshot)).toBe(true);
+    expect(readFeatureResultSnapshot("narrative-evolution")).toEqual(narrativeSnapshot);
+    expect(readFeatureResultSnapshot("deepfake")).toBeNull();
+    expect(validateFeatureResult("narrative-evolution", narrativeSnapshot.result)).toBeNull();
+
+    saveFeatureResultSnapshot("deepfake", { ...narrativeSnapshot, reportId: "report-media" });
+    clearFeatureResultSnapshot("narrative-evolution");
+    expect(readFeatureResultSnapshot("narrative-evolution")).toBeNull();
+    expect(readFeatureResultSnapshot("deepfake")?.reportId).toBe("report-media");
   });
 });

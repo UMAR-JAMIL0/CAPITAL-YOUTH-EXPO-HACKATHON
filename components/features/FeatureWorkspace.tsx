@@ -5,6 +5,7 @@ import type { ActiveReport } from "../../lib/client/active-report.ts";
 import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
 import { readFeatureReportHistory, recordFeatureReportUse, type FeatureReportHistoryEntry } from "../../lib/client/feature-report-history.ts";
 import { clearClaimVerificationSnapshot, readClaimVerificationSnapshot, saveClaimVerificationSnapshot, type ClaimVerificationSnapshot } from "../../lib/client/claim-verification-session.ts";
+import { clearFeatureResultSnapshot, readFeatureResultSnapshot, saveFeatureResultSnapshot, validateFeatureResult } from "../../lib/client/feature-result-session.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
 import type { Claim, ClaimEvidence, ClaimVerificationResult } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
@@ -134,6 +135,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [narrativeCount, setNarrativeCount] = useState(20);
   const [claimAction, setClaimAction] = useState<string | null>(null);
   const [claimSavedReportId, setClaimSavedReportId] = useState<string | null>(null);
+  const [featureResultSaved, setFeatureResultSaved] = useState(false);
   const [claimProgress, setClaimProgress] = useState<{ current: number; total: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,12 +144,25 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
   useEffect(() => {
     const savedClaim = feature.slug === "claim-verification" ? readClaimVerificationSnapshot() : null;
+    const storedFeature = feature.slug !== "claim-verification" ? readFeatureResultSnapshot(feature.slug) : null;
+    const savedFeatureResult = storedFeature ? validateFeatureResult(feature.slug, storedFeature.result) : null;
+    if (storedFeature && savedFeatureResult === null) clearFeatureResultSnapshot(feature.slug);
+    if (savedFeatureResult !== null) setFeatureResultSaved(true);
     if (savedClaim) setClaimSavedReportId(savedClaim.reportId);
     const activeReportPointer = readActiveReport();
     const saved: ActiveReport | null = savedClaim
       ? { reportId: savedClaim.reportId, url: savedClaim.url, inputType: "post" }
-      : activeReportPointer;
-    if (saved) {
+      : savedFeatureResult !== null && storedFeature?.reportId
+        ? { reportId: storedFeature.reportId, url: storedFeature.input, inputType: "post" }
+      : isAccount && storedFeature && savedFeatureResult !== null
+        ? null
+        : activeReportPointer;
+    if (isAccount && feature.slug === "account-behavior" && storedFeature && savedFeatureResult !== null) {
+      setAccountName(storedFeature.input);
+      setResult(savedFeatureResult);
+      setFeatureResultSaved(true);
+      setNotice("Last account assessment restored from this browser tab.");
+    } else if (saved) {
       setActiveReport(saved);
       setPostUrl(saved.url);
       if (isAccount) {
@@ -215,6 +230,17 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         setClaimSavedReportId(null);
         setResult(null);
       }
+    } else if (feature.slug !== "account-behavior") {
+      const savedFeature = readFeatureResultSnapshot(feature.slug);
+      const parsedFeatureResult = savedFeature ? validateFeatureResult(feature.slug, savedFeature.result) : null;
+      if (savedFeature?.reportId === loaded.id && parsedFeatureResult !== null) {
+        setResult(parsedFeatureResult);
+        setFeatureResultSaved(true);
+      } else {
+        if (savedFeature) clearFeatureResultSnapshot(feature.slug);
+        setFeatureResultSaved(false);
+        setResult(null);
+      }
     }
     setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
     return loaded;
@@ -237,6 +263,21 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setNotice("Saved claim verification cleared from this browser tab.");
   }
 
+  function saveFeatureResult(value: unknown, input = report?.canonicalUrl ?? accountName.trim().replace(/^@/, ""), reportId: string | null = report?.id ?? null): void {
+    setResult(value);
+    if (!input) return;
+    const saved = saveFeatureResultSnapshot(feature.slug, { input, reportId, savedAt: new Date().toISOString(), result: value });
+    setFeatureResultSaved(saved);
+  }
+
+  function clearSavedFeatureResult(): void {
+    clearFeatureResultSnapshot(feature.slug);
+    setFeatureResultSaved(false);
+    setResult(null);
+    setError(null);
+    setNotice("Last result cleared from this browser tab.");
+  }
+
   async function refreshAccountHistory(): Promise<void> {
     const payload = await requestJson<{ data?: AccountHistoryItem[] } & ApiError>(await fetch("/api/accounts/history?limit=20", { cache: "no-store" }));
     setAccountHistory(Array.isArray(payload.data) ? payload.data : []);
@@ -248,7 +289,6 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setBusy("prepare");
     setError(null);
     setNotice(null);
-    if (feature.slug !== "claim-verification") setResult(null);
     try {
       if (activeReportMatchesInput && activeReport) {
         await loadReportDetails(activeReport.reportId);
@@ -277,7 +317,6 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setError(null);
     setNotice(null);
     setPostUrl(item.url);
-    setResult(null);
     try {
       await loadReportDetails(item.reportId);
       setNotice("Last-used report restored. No ScrapeBadger collection request was made.");
@@ -314,6 +353,8 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       setResult(null);
       setClaimProgress({ current: 0, total: 0 });
     } else {
+      clearFeatureResultSnapshot(feature.slug);
+      setFeatureResultSaved(false);
       setResult(null);
     }
     try {
@@ -375,20 +416,20 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         const payload = await requestJson<NarrativeResponse & ApiError>(await fetch(`/api/reports/${report.id}/narrative-evolution`, {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
         }));
-        setResult(payload);
+        saveFeatureResult(payload);
         setNotice(action === "refresh"
           ? `Refresh completed. ${payload.providerUsage.requestCount} request(s), ${payload.providerUsage.creditsUsed ?? "unknown"} provider-reported credits.`
           : "Saved-snapshot analysis complete. No ScrapeBadger request was made.");
       } else if (feature.slug === "coordination" || feature.slug === "post-boost") {
         const payload = await requestJson<{ result: Phase5Result } & ApiError>(await fetch(`/api/reports/${report.id}/phase5`, { method: "POST" }));
-        setResult(payload.result);
+        saveFeatureResult(payload.result);
         setNotice("Assessment completed from the collected report. No new ScrapeBadger request was made.");
       } else {
         const mediaAction = action === "refresh_media" ? "refresh" : "cached";
         const payload = await requestJson<MediaAssessmentRun & ApiError>(await fetch(`/api/reports/${report.id}/media/analyze`, {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: mediaAction, mediaIndex: selectedMedia }),
         }));
-        setResult(payload);
+        saveFeatureResult(payload);
         const serp = payload.providerUsage.serpapi;
         const sight = payload.providerUsage.sightengine;
         setNotice(mediaAction === "cached"
@@ -410,13 +451,12 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
     setBusy(refresh ? "account-refresh" : "account");
     setError(null);
     setNotice(null);
-    setResult(null);
     try {
       const payload = await requestJson<AccountResponse & ApiError>(await fetch("/api/accounts/analyze", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ username: normalized, refresh, maxItems: 10 }),
       }));
-      setResult(payload);
+      saveFeatureResult(payload, normalized, null);
       setNotice(payload.source === "cache" || payload.source === "local_cache"
         ? "Saved account assessment loaded. No new provider request was made."
         : `Account assessment complete. ScrapeBadger reported ${payload.totalCreditsUsed} credits across ${payload.requestCount} requests.`);
@@ -430,14 +470,15 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
   function openSavedAccount(item: AccountHistoryItem) {
     setAccountName(item.username);
-    setResult({
+    const savedAccount = {
       source: "session_history",
       username: item.username,
       totalCreditsUsed: item.totalCreditsUsed,
       requestCount: item.requestCount,
       fetchedAt: item.fetchedAt,
       result: item.assessmentResult,
-    } satisfies AccountResponse);
+    } satisfies AccountResponse;
+    saveFeatureResult(savedAccount, item.username, null);
     setError(null);
     setNotice("Saved account assessment loaded. No provider request was made.");
   }
@@ -509,7 +550,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         </div>
       )}
 
-      {feature.slug === "account-behavior" ? (
+    {feature.slug === "account-behavior" ? (
         <section className={styles.inputSection} aria-labelledby="account-input-title">
           <h2 id="account-input-title">Account to assess</h2>
           <form className={styles.inputForm} onSubmit={(event) => { event.preventDefault(); void runAccountCheck(false); }}>
@@ -527,6 +568,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
               </button>
             </li>)}</ul> : <p>No account checks are saved in this browser session.</p>}
           </section>
+          {featureResultSaved && <button className={styles.clearSavedButton} type="button" onClick={clearSavedFeatureResult} disabled={busy !== null}>Clear saved result</button>}
         </section>
       ) : (
         <>
@@ -566,13 +608,18 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
             {feature.slug === "narrative-evolution" ? <>
               <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("cached_analysis")}>{busy === "cached_analysis" ? <><span className={styles.spinner} /> Analyzing</> : "Analyze saved snapshots"}</button>
               <button className={styles.secondaryButton} type="button" disabled={!report || !narrativeQuery.trim() || busy !== null} onClick={() => void runPostFeature("refresh")}>{busy === "refresh" ? <><span className={styles.spinner} /> Searching</> : "Search and refresh"}</button>
+              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
             </> : feature.slug === "claim-verification" ? <>
               <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
               {(claimSavedReportId !== null || result !== null) && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedClaimResult}>Clear saved verification</button>}
             </> : feature.mode === "media" ? <>
               <button className={styles.primaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("cached")}>{busy === "cached" ? <><span className={styles.spinner} /> Checking cache</> : "Check saved assessment"}</button>
               <button className={styles.secondaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("refresh_media")}>{busy === "refresh_media" ? <><span className={styles.spinner} /> Assessing</> : "Run provider assessment"}</button>
-            </> : <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>}
+              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
+            </> : <>
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
+              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
+            </>}
           </section>
           {feature.mode === "media" && <p className={styles.costNote}>The provider assessment checks both Sightengine manipulation signals and SerpApi image reuse for the selected photo. The saved-assessment action makes no provider request.</p>}
         </>

@@ -83,6 +83,10 @@
 .countField { width: 92px; }
 .countField input { height: 38px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.clearSavedButton { margin-top: 12px; border: 1px solid #b8c9bc; border-radius: 4px; padding: 8px 12px; background: var(--paper); color: #315b47; font-size: 11px; font-weight: 700; cursor: pointer; }
+.clearSavedButton:hover:not(:disabled) { border-color: #6b9a7c; background: #eef3e9; }
+.clearSavedButton:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.clearSavedButton:disabled { opacity: .52; cursor: not-allowed; }
 
 .alertError,.alertNotice { margin-top: 13px; border-radius: 4px; padding: 10px 12px; font-size: 12px; overflow-wrap: anywhere; }
 .alertError { border: 1px solid #dcb7aa; background: #fff1e9; color: #823c32; }

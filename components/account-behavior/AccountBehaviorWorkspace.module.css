@@ -66,6 +66,10 @@
 .verdict small { color: #b9cbb8; font-size: 10px; text-transform: capitalize; }
 .verdictNormal span,.verdictNormal strong { color: #d6bd76; }
 .verdictAlert span,.verdictAlert strong { color: #ff9b8c; }
+.clearResultButton { min-height: 26px; margin-top: 7px; border: 1px solid rgb(220 233 214 / 36%); border-radius: 4px; padding: 0 8px; background: transparent; color: #d5dfd4; font-size: 9px; cursor: pointer; }
+.clearResultButton:hover:not(:disabled) { border-color: #d6a04a; color: #f0d798; }
+.clearResultButton:focus-visible { outline: 2px solid #d6a04a; outline-offset: 2px; }
+.clearResultButton:disabled { opacity: .55; cursor: wait; }
 .metricStrip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 15px 0; border-top: 1px solid #526e5a; border-bottom: 1px solid #526e5a; background: rgb(16 44 31 / 22%); }
 .metricStrip > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; border-right: 1px solid #526e5a; padding: 11px 12px; }
 .metricStrip > div:last-child { border-right: 0; }
