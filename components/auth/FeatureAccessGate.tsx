@@ -40,7 +40,7 @@ export default function FeatureAccessGate({ children, featureTitle }: { children
   if (!ready || unlocked) return <>{children}</>;
 
   return (
-    <>
+    <section className={styles.stage} aria-label={`${featureTitle} access required`}>
       <div className={styles.lockedContent} aria-hidden="true" inert>
         {children}
       </div>
@@ -71,6 +71,6 @@ export default function FeatureAccessGate({ children, featureTitle }: { children
           <div className={styles.dialogFoot}><span>BEWARE · INVESTIGATION CONSOLE</span><span>Access persists for this tab session</span></div>
         </section>
       </div>
-    </>
+    </section>
   );
 }

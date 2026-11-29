@@ -10,15 +10,13 @@ export default function FeatureRoute({ slug }: { slug: string }) {
   const feature = findFeature(slug);
   if (!feature) notFound();
 
-  const workspace = (
+  return (
     <ConsoleShell
       reportHistoryAction={<Link href="/reports" className="workspaceHistoryLink">Reports</Link>}
     >
-      <FeatureWorkspace feature={feature} />
+      {isRestrictedFeatureSlug(feature.slug)
+        ? <FeatureAccessGate featureTitle={feature.title}><FeatureWorkspace feature={feature} /></FeatureAccessGate>
+        : <FeatureWorkspace feature={feature} />}
     </ConsoleShell>
   );
-
-  return isRestrictedFeatureSlug(feature.slug)
-    ? <FeatureAccessGate featureTitle={feature.title}>{workspace}</FeatureAccessGate>
-    : workspace;
 }
