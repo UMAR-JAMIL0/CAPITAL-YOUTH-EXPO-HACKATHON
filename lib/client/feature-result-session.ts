@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accountBehaviorGraphSchema, accountBehaviorResultSchema } from "../contracts/account-behavior.ts";
-import { mediaAssessmentRunSchema } from "../contracts/media-assessment.ts";
+import { claimVerificationResultSchema } from "../contracts/claim-verification.ts";
+import { deepfakeAssessmentSchema, imageReuseAssessmentSchema, mediaAssessmentRunSchema } from "../contracts/media-assessment.ts";
 import { narrativeEvolutionResultSchema } from "../contracts/narrative-evolution.ts";
 import { phase5ResultSchema } from "../contracts/phase5-coordination.ts";
 import { normalizedAccountSchema, normalizedTweetSchema } from "../contracts/source.ts";
@@ -104,4 +105,63 @@ export function validateFeatureResult(featureSlug: string, value: unknown): unkn
     default:
       return null;
   }
+}
+
+export function validateSharedFeatureResult(featureSlug: string, value: unknown, partnerResults: unknown[] = []): unknown | null {
+  if (featureSlug === "claim-verification") {
+    const parsed = claimVerificationResultSchema.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  }
+  if (featureSlug === "narrative-evolution") {
+    const wrapped = record(value);
+    const candidate = wrapped.result
+      ? { source: "cache", result: wrapped.result, providerUsage: wrapped.providerUsage }
+      : { source: "cache", result: value, providerUsage: { requestCount: 0, creditsUsed: null, cacheHits: 0, requests: [] } };
+    const parsed = narrativeResponseSchema.safeParse(candidate);
+    return parsed.success ? parsed.data : null;
+  }
+  if (featureSlug === "coordination" || featureSlug === "post-boost") {
+    const direct = record(value).sharedResult ?? value;
+    const parsedDirect = phase5ResultSchema.safeParse(direct);
+    if (parsedDirect.success) return parsedDirect.data;
+    const ownPayload = record(direct);
+    const partnerRow = record(partnerResults[0]);
+    const partnerPayload = record(partnerRow.visual_payload ?? partnerRow.visualPayload);
+    const coordinationPayload = featureSlug === "coordination" ? ownPayload : partnerPayload;
+    const boostPayload = featureSlug === "post-boost" ? ownPayload : partnerPayload;
+    const graph = coordinationPayload.graph ?? boostPayload.graph;
+    const candidate = {
+      version: 2,
+      inputType: "post",
+      focalPostId: typeof record(graph).rootPostId === "string" ? record(graph).rootPostId : null,
+      narrative: coordinationPayload.narrative,
+      postBoost: boostPayload.postBoost,
+      graph,
+      coverage: coordinationPayload.coverage ?? boostPayload.coverage,
+      source: coordinationPayload.source ?? boostPayload.source,
+      limitations: [...new Set([
+        ...(Array.isArray(coordinationPayload.limitations) ? coordinationPayload.limitations : []),
+        ...(Array.isArray(boostPayload.limitations) ? boostPayload.limitations : []),
+      ])],
+    };
+    const parsed = phase5ResultSchema.safeParse(candidate);
+    return parsed.success ? parsed.data : null;
+  }
+  if (featureSlug === "deepfake") {
+    const full = mediaAssessmentRunSchema.safeParse(record(value).sharedRun ?? value);
+    if (full.success) return full.data;
+    const assessment = deepfakeAssessmentSchema.safeParse(value);
+    return assessment.success ? assessment.data : null;
+  }
+  if (featureSlug === "image-reuse") {
+    const full = mediaAssessmentRunSchema.safeParse(record(value).sharedRun ?? value);
+    if (full.success) return full.data;
+    const assessment = imageReuseAssessmentSchema.safeParse(value);
+    return assessment.success ? assessment.data : null;
+  }
+  return validateFeatureResult(featureSlug, value);
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }

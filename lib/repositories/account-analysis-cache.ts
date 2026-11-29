@@ -218,6 +218,30 @@ export async function getAccountAnalysisCache(
   return result;
 }
 
+/** Public X account assessments can be reused across visitors without another provider call. */
+export async function listRecentAccountAnalysisCache(limit = 20): Promise<AccountAnalysisCacheRecord[]> {
+  const db = getSupabaseAdmin();
+  const boundedLimit = Math.max(1, Math.min(Number.isFinite(limit) ? Math.trunc(limit) : 20, 50));
+  const { data, error } = await db
+    .from("account_analysis_cache")
+    .select("*")
+    .order("last_used_at", { ascending: false })
+    .limit(boundedLimit);
+  if (error) throw repositoryError("account_cache_history_read_failed", error);
+  return (data ?? []).map((row) => mapAccountCacheRow(row as Record<string, unknown>));
+}
+
+export async function getAccountAnalysisCacheById(id: string): Promise<AccountAnalysisCacheRecord | null> {
+  const db = getSupabaseAdmin();
+  const { data, error } = await db
+    .from("account_analysis_cache")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw repositoryError("account_cache_read_failed", error);
+  return data ? mapAccountCacheRow(data as Record<string, unknown>) : null;
+}
+
 export async function listAccountAnalysisHistory(
   sessionId: string,
   username?: string,

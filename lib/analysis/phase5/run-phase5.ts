@@ -79,7 +79,7 @@ export async function runPhase5ForReport(
     summary: result.narrative.status,
     signals: result.narrative.evidence,
     evidence: result.narrative.evidence,
-    visualPayload: { narrative: result.narrative, graph: result.graph, coverage: result.coverage, source: result.source, limitations: result.limitations },
+    visualPayload: { narrative: result.narrative, graph: result.graph, coverage: result.coverage, source: result.source, limitations: result.limitations, sharedResult: result },
     limitations: result.narrative.limitations,
     errorCode: report.inputType === "profile" ? "profile_input_requires_post" : null,
   });
@@ -91,7 +91,7 @@ export async function runPhase5ForReport(
     summary: result.postBoost.status,
     signals: result.postBoost.evidence,
     evidence: result.postBoost.evidence,
-    visualPayload: { postBoost: result.postBoost, graph: result.graph, coverage: result.coverage, source: result.source, limitations: result.limitations },
+    visualPayload: { postBoost: result.postBoost, graph: result.graph, coverage: result.coverage, source: result.source, limitations: result.limitations, sharedResult: result },
     limitations: result.postBoost.limitations,
     errorCode: report.inputType === "profile" ? "profile_input_requires_post" : null,
   });

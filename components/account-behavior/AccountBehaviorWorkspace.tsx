@@ -36,6 +36,8 @@ type AccountHistoryItem = {
   expiresAt: string;
 };
 
+type SharedAccountSummary = { id: string; inputUrl: string; status: string; savedAt: string };
+
 type ApiError = { error?: string; message?: string };
 const AUTOMATION_THRESHOLD = 60;
 
@@ -99,7 +101,9 @@ function profileFromHistory(item: AccountHistoryItem): NormalizedAccount {
 export default function AccountBehaviorWorkspace() {
   const [accountName, setAccountName] = useState("");
   const [history, setHistory] = useState<AccountHistoryItem[]>([]);
+  const [sharedHistory, setSharedHistory] = useState<SharedAccountSummary[]>([]);
   const [response, setResponse] = useState<AccountResponse | null>(null);
+  const [sharedReadOnly, setSharedReadOnly] = useState(false);
   const [busy, setBusy] = useState<"check" | "refresh" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,6 +122,10 @@ export default function AccountBehaviorWorkspace() {
       .then((result) => requestJson<{ data?: AccountHistoryItem[] }>(result))
       .then((payload) => setHistory(Array.isArray(payload.data) ? payload.data : []))
       .catch(() => undefined);
+    void fetch("/api/shared-results?feature=account-behavior&limit=12", { cache: "no-store" })
+      .then((result) => requestJson<{ data?: SharedAccountSummary[] }>(result))
+      .then((payload) => setSharedHistory(Array.isArray(payload.data) ? payload.data : []))
+      .catch(() => setSharedHistory([]));
   }, []);
 
   const profile = response?.profile ?? null;
@@ -144,6 +152,7 @@ export default function AccountBehaviorWorkspace() {
       }));
       setResponse(payload);
       setAccountName(payload.username);
+      setSharedReadOnly(false);
       saveFeatureResultSnapshot("account-behavior", {
         input: payload.username,
         reportId: null,
@@ -178,6 +187,7 @@ export default function AccountBehaviorWorkspace() {
       expiresAt: item.expiresAt,
     };
     setResponse(savedResponse);
+    setSharedReadOnly(false);
     saveFeatureResultSnapshot("account-behavior", {
       input: item.username,
       reportId: null,
@@ -189,10 +199,36 @@ export default function AccountBehaviorWorkspace() {
   }
 
   function clearSavedResult() {
+    if (sharedReadOnly) {
+      setResponse(null);
+      setSharedReadOnly(false);
+      setNotice("Shared result hidden. The global saved copy is unchanged.");
+      return;
+    }
     clearFeatureResultSnapshot("account-behavior");
     setResponse(null);
     setError(null);
     setNotice("Last account assessment cleared from this browser tab.");
+  }
+
+  async function showSharedResult(item: SharedAccountSummary) {
+    setBusy("check");
+    setError(null);
+    setNotice(null);
+    try {
+      const payload = await requestJson<{ data?: { result?: unknown } }>(await fetch(`/api/shared-results?feature=account-behavior&id=${encodeURIComponent(item.id)}`, { cache: "no-store" }));
+      const restored = payload.data?.result ? validateFeatureResult("account-behavior", payload.data.result) : null;
+      if (!restored) throw new Error("shared_result_unavailable");
+      const sharedAccount = restored as AccountResponse;
+      setAccountName(sharedAccount.username);
+      setResponse(sharedAccount);
+      setSharedReadOnly(true);
+      setNotice("Shared account result loaded. No provider request was made.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message.replaceAll("_", " ") : "Shared account result is unavailable.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   return (
@@ -222,11 +258,20 @@ export default function AccountBehaviorWorkspace() {
         <section className={styles.history} aria-labelledby="history-title"><div className={styles.historyHead}><div><span className={styles.sectionKicker}>RECENTLY REVIEWED</span><h2 id="history-title">Saved account checks</h2></div><span>{history.length} in this session</span></div><div className={styles.historyRail}>{history.slice(0, 6).map((item) => <button type="button" className={styles.historyItem} key={item.cacheKey} onClick={() => openHistory(item)}><span className={styles.historyAvatar}>{initial(item.username)}</span><span><strong>@{item.username}</strong><small>{dateTime(item.fetchedAt)}</small></span><span className={styles.historyScore}>{item.assessmentResult.assessments?.[0]?.score == null ? "—" : Math.round(item.assessmentResult.assessments[0].score)}</span></button>)}</div></section>
       )}
 
+      <section className={styles.history} aria-labelledby="shared-account-history-title">
+        <div className={styles.historyHead}><div><span className={styles.sectionKicker}>SHARED PUBLIC HISTORY</span><h2 id="shared-account-history-title">Account results for everyone</h2></div><span>{sharedHistory.length} saved</span></div>
+        {sharedHistory.length ? <div className={styles.historyRail}>{sharedHistory.map((item) => <button type="button" className={styles.historyItem} key={item.id} onClick={() => void showSharedResult(item)} disabled={busy !== null}>
+          <span className={styles.historyAvatar}>{initial(item.inputUrl.split("/").filter(Boolean).pop() ?? "account")}</span>
+          <span><strong>{item.inputUrl}</strong><small>{dateTime(item.savedAt)} · {item.status.replaceAll("_", " ")}</small></span>
+          <span className={styles.historyScore}>Show</span>
+        </button>)}</div> : <p className={styles.sharedHistoryEmpty}>No account assessment has been shared yet. The first saved check will appear here for everyone.</p>}
+      </section>
+
       {!response && !busy && <div className={styles.empty}><div className={styles.emptyOrb}>◌</div><div><strong>Enter an account to begin</strong><span>The semantic graph will appear here with profile context, creation date, and observed behavior signals.</span></div></div>}
 
       {response && result && (
         <section className={styles.results} data-state={isElevated ? "elevated" : "normal"}>
-          <div className={styles.resultHeader}><div><span className={styles.sectionKicker}>ACCOUNT SNAPSHOT · {response.source.replaceAll("_", " ")}</span><h2>@{response.username}</h2><p>{result.aggregate.summary}</p></div><div className={`${styles.verdict} ${isElevated ? styles.verdictAlert : styles.verdictNormal}`}><span>{assessment?.score == null ? "INSUFFICIENT DATA" : isElevated ? "BOT SIGNAL" : "HUMAN BASELINE"}</span><strong>{assessment?.score == null ? "—" : `${Math.round(assessment.score)} / 100`}</strong><small>{label(assessment?.label)}</small><button className={styles.clearResultButton} type="button" onClick={clearSavedResult} disabled={busy !== null}>Clear saved result</button></div></div>
+          <div className={styles.resultHeader}><div><span className={styles.sectionKicker}>ACCOUNT SNAPSHOT · {sharedReadOnly ? "shared result" : response.source.replaceAll("_", " ")}</span><h2>@{response.username}</h2><p>{result.aggregate.summary}</p></div><div className={`${styles.verdict} ${isElevated ? styles.verdictAlert : styles.verdictNormal}`}><span>{assessment?.score == null ? "INSUFFICIENT DATA" : isElevated ? "BOT SIGNAL" : "HUMAN BASELINE"}</span><strong>{assessment?.score == null ? "—" : `${Math.round(assessment.score)} / 100`}</strong><small>{label(assessment?.label)}</small><button className={styles.clearResultButton} type="button" onClick={clearSavedResult} disabled={busy !== null}>{sharedReadOnly ? "Hide shared result" : "Clear saved result"}</button></div></div>
           <div className={styles.metricStrip}><div><span>Profile created</span><strong>{date(profile?.createdAt)}</strong></div><div><span>Observed posts</span><strong>{number(assessment?.dataCoverage.activityPosts)}</strong></div><div><span>Signal groups</span><strong>{signalGroups} / 5</strong></div><div><span>High-likelihood accounts</span><strong>{highSignalCount} / {result.analyzedAccountCount}</strong></div></div>
           <div className={styles.bodyGrid}><div className={styles.graphColumn}><AccountSemanticGraph assessment={assessment} profile={profile} graph={response.graph} threshold={AUTOMATION_THRESHOLD} /></div><aside className={styles.profileCard}><div className={styles.profileTop}>{profile?.profileImageUrl ? <img src={profile.profileImageUrl} alt="" /> : <span className={styles.profileAvatar}>{initial(profile?.displayName ?? response.username)}</span>}<div><strong>{profile?.displayName || response.username}</strong><span>@{response.username}</span></div></div><p className={styles.bio}>{profile?.description || "No public profile description was returned."}</p><dl className={styles.profileFacts}><div><dt>Created</dt><dd>{date(profile?.createdAt, { month: "short", day: "numeric", year: "numeric" })}</dd></div><div><dt>Followers</dt><dd>{number(profile?.followersCount)}</dd></div><div><dt>Following</dt><dd>{number(profile?.followingCount)}</dd></div><div><dt>Posts</dt><dd>{number(profile?.tweetCount)}</dd></div><div><dt>Verified</dt><dd>{profile?.verified || profile?.blueVerified ? "Yes" : profile?.verified === false || profile?.blueVerified === false ? "No" : "Unknown"}</dd></div></dl><div className={styles.coverage}><div><span>Confidence</span><strong>{assessment ? `${Math.round(assessment.confidence * 100)}%` : "—"}</strong></div><div className={styles.coverageTrack}><span style={{ width: `${Math.round((assessment?.confidence ?? 0) * 100)}%` }} /></div></div><p className={styles.profileMeta}>Fetched {dateTime(response.fetchedAt)} · {response.totalCreditsUsed} credits · {response.requestCount} requests</p></aside></div>
           {recentTweets.length > 0 && <section className={styles.activity}><div className={styles.activityHead}><div><span className={styles.sectionKicker}>ACTIVITY SAMPLE</span><h3>Recent public posts</h3></div><span>{recentTweets.length} sampled</span></div><div className={styles.tweetGrid}>{recentTweets.map((tweet) => <article className={styles.tweet} key={tweet.providerId}><p>{tweet.text || "Empty post text"}</p><time>{dateTime(tweet.createdAt)}</time><div><span>{number(tweet.metrics.reposts)} reposts</span><span>{number(tweet.metrics.favorites)} likes</span></div></article>)}</div></section>}

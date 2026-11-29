@@ -5,11 +5,11 @@ import type { ActiveReport } from "../../lib/client/active-report.ts";
 import { forgetActiveReport, readActiveReport, rememberActiveReport, sameReportUrl } from "../../lib/client/active-report.ts";
 import { readFeatureReportHistory, recordFeatureReportUse, type FeatureReportHistoryEntry } from "../../lib/client/feature-report-history.ts";
 import { clearClaimVerificationSnapshot, readClaimVerificationSnapshot, saveClaimVerificationSnapshot, type ClaimVerificationSnapshot } from "../../lib/client/claim-verification-session.ts";
-import { clearFeatureResultSnapshot, readFeatureResultSnapshot, saveFeatureResultSnapshot, validateFeatureResult } from "../../lib/client/feature-result-session.ts";
+import { clearFeatureResultSnapshot, readFeatureResultSnapshot, saveFeatureResultSnapshot, validateFeatureResult, validateSharedFeatureResult } from "../../lib/client/feature-result-session.ts";
 import type { FeatureDefinition } from "../../lib/features/catalog.ts";
 import type { Claim, ClaimEvidence, ClaimVerificationResult } from "../../lib/contracts/claim-verification.ts";
 import type { AccountBehaviorResult } from "../../lib/contracts/account-behavior.ts";
-import type { MediaAssessmentRun, MediaDescriptor } from "../../lib/contracts/media-assessment.ts";
+import type { DeepfakeAssessment, ImageReuseAssessment, MediaAssessmentRun, MediaDescriptor } from "../../lib/contracts/media-assessment.ts";
 import type { NarrativeEvolutionResult } from "../../lib/contracts/narrative-evolution.ts";
 import type { Phase5Result } from "../../lib/contracts/phase5-coordination.ts";
 import CoordinationMap from "../investigation/CoordinationMap.tsx";
@@ -56,6 +56,7 @@ type NarrativeResponse = {
 
 type ApiError = { error?: string; message?: string };
 type JsonRecord = Record<string, unknown>;
+type SharedResultSummary = { id: string; reportId: string | null; featureName: string; inputUrl: string; inputType: "post" | "account"; status: string; savedAt: string };
 
 async function requestJson<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => ({}));
@@ -127,6 +128,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [accountName, setAccountName] = useState("");
   const [accountHistory, setAccountHistory] = useState<AccountHistoryItem[]>([]);
   const [postHistory, setPostHistory] = useState<FeatureReportHistoryEntry[]>([]);
+  const [sharedHistory, setSharedHistory] = useState<SharedResultSummary[]>([]);
   const [activeReport, setActiveReport] = useState<ActiveReport | null>(null);
   const [report, setReport] = useState<FeatureReport | null>(null);
   const [result, setResult] = useState<unknown>(null);
@@ -136,6 +138,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
   const [claimAction, setClaimAction] = useState<string | null>(null);
   const [claimSavedReportId, setClaimSavedReportId] = useState<string | null>(null);
   const [featureResultSaved, setFeatureResultSaved] = useState(false);
+  const [sharedResultReadOnly, setSharedResultReadOnly] = useState(false);
   const [claimProgress, setClaimProgress] = useState<{ current: number; total: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +201,10 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
         .then((payload) => setAccountHistory(Array.isArray(payload.data) ? payload.data : []))
         .catch(() => setNotice("Saved account history is temporarily unavailable."));
     }
+    void fetch(`/api/shared-results?feature=${encodeURIComponent(feature.slug)}&limit=12`, { cache: "no-store" })
+      .then((response) => requestJson<{ data?: SharedResultSummary[] } & ApiError>(response))
+      .then((payload) => setSharedHistory(Array.isArray(payload.data) ? payload.data : []))
+      .catch(() => setSharedHistory([]));
   }, [feature.slug, isAccount]);
 
   const mediaChoices = useMemo(() => (report?.media ?? []).filter((item) => item.type === "photo" && (item.url || item.previewImageUrl)), [report]);
@@ -243,7 +250,55 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       }
     }
     setSelectedMedia(loaded.media.find((item) => item.type === "photo")?.mediaIndex ?? 0);
+    setSharedResultReadOnly(false);
     return loaded;
+  }
+
+  async function showSharedResult(item: SharedResultSummary): Promise<void> {
+    setBusy("shared-result");
+    setError(null);
+    setNotice(null);
+    try {
+      const payload = await requestJson<{ data?: SharedResultSummary & { result: unknown; partnerResults?: unknown[]; report?: { id: string; inputUrl: string; canonicalUrl: string; inputType: "post"; postText: string | null; media: MediaDescriptor[] } } } & ApiError>(
+        await fetch(`/api/shared-results?feature=${encodeURIComponent(feature.slug)}&id=${encodeURIComponent(item.id)}`, { cache: "no-store" }),
+      );
+      if (!payload.data) throw new Error("shared_result_not_found");
+      const parsed = validateSharedFeatureResult(feature.slug, payload.data.result, payload.data.partnerResults ?? []);
+      if (parsed === null) throw new Error("shared_result_invalid");
+      if (feature.slug === "account-behavior") {
+        const sharedAccount = parsed as AccountResponse;
+        setAccountName(sharedAccount.username);
+        setResult(sharedAccount);
+      } else {
+        const sharedReport = payload.data.report;
+        if (!sharedReport) throw new Error("shared_report_unavailable");
+        setReport({
+          id: sharedReport.id,
+          inputUrl: sharedReport.inputUrl,
+          canonicalUrl: sharedReport.canonicalUrl,
+          inputType: "post",
+          postText: sharedReport.postText,
+          media: sharedReport.media,
+        });
+        setActiveReport(null);
+        setPostUrl(sharedReport.canonicalUrl);
+        setSelectedMedia(sharedReport.media[0]?.mediaIndex ?? 0);
+        setResult(parsed);
+      }
+      setSharedResultReadOnly(true);
+      setNotice("Shared saved result loaded. No provider or claim-search request was made.");
+    } catch (cause) {
+      setError(normalizeFeatureError(cause instanceof Error ? cause.message : "shared_result_load_failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function hideSharedResult(): void {
+    setSharedResultReadOnly(false);
+    setResult(null);
+    setReport(null);
+    setNotice("Shared result hidden. The globally saved copy is unchanged.");
   }
 
   function saveClaimResult(value: ClaimRun, reportId = report?.id, reportUrl = report?.canonicalUrl): void {
@@ -555,8 +610,8 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
           <h2 id="account-input-title">Account to assess</h2>
           <form className={styles.inputForm} onSubmit={(event) => { event.preventDefault(); void runAccountCheck(false); }}>
             <label className={styles.field}><span>X username</span><input value={accountName} maxLength={15} onChange={(event) => setAccountName(event.target.value.replace(/^@/, ""))} placeholder="account_name" autoComplete="off" /></label>
-            <button className={styles.primaryButton} type="submit" disabled={!accountName.trim() || busy !== null}>{busy === "account" ? <><span className={styles.spinner} /> Checking</> : "Check account"}</button>
-            <button className={styles.secondaryButton} type="button" disabled={!accountName.trim() || busy !== null} onClick={() => void runAccountCheck(true)}>{busy === "account-refresh" ? <><span className={styles.spinner} /> Refreshing</> : "Refresh from source"}</button>
+            <button className={styles.primaryButton} type="submit" disabled={!accountName.trim() || busy !== null || sharedResultReadOnly}>{busy === "account" ? <><span className={styles.spinner} /> Checking</> : "Check account"}</button>
+            <button className={styles.secondaryButton} type="button" disabled={!accountName.trim() || busy !== null || sharedResultReadOnly} onClick={() => void runAccountCheck(true)}>{busy === "account-refresh" ? <><span className={styles.spinner} /> Refreshing</> : "Refresh from source"}</button>
           </form>
           <p className={styles.costNote}>Cache-first check. A cache miss may use one profile request and one recent-post request (up to 10 posts); refresh bypasses saved account results.</p>
           <section className={styles.accountHistory} aria-labelledby="account-history-title">
@@ -568,7 +623,13 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
               </button>
             </li>)}</ul> : <p>No account checks are saved in this browser session.</p>}
           </section>
-          {featureResultSaved && <button className={styles.clearSavedButton} type="button" onClick={clearSavedFeatureResult} disabled={busy !== null}>Clear saved result</button>}
+          <section className={styles.sharedHistory} aria-labelledby="shared-results-title">
+            <div className={styles.accountHistoryHeading}><h3 id="shared-results-title">Shared results for everyone</h3><span>Public history</span></div>
+            {sharedHistory.length ? <ul>{sharedHistory.map((item) => <li key={item.id}><button type="button" onClick={() => void showSharedResult(item)} disabled={busy !== null}>
+              <strong title={item.inputUrl}>{item.inputUrl}</strong><span>{string(item.status, "saved result")} · Last updated {date(item.savedAt)}</span><small>Show saved result</small>
+            </button></li>)}</ul> : <p>No shared result is available for this feature yet. The first saved assessment will appear here for all visitors.</p>}
+          </section>
+          {featureResultSaved && !sharedResultReadOnly && <button className={styles.clearSavedButton} type="button" onClick={clearSavedFeatureResult} disabled={busy !== null}>Clear saved result</button>}
         </section>
       ) : (
         <>
@@ -576,7 +637,7 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
             <h2 id="post-input-title">Source post</h2>
             <form className={styles.inputForm} onSubmit={(event) => void prepareReport(event)}>
               <label className={styles.field}><span>X post URL</span><input type="url" required maxLength={2048} value={postUrl} onChange={(event) => setPostUrl(event.target.value)} placeholder="https://x.com/account/status/…" /></label>
-              <button className={styles.primaryButton} type="submit" disabled={!postUrl.trim() || busy !== null}>{busy === "prepare" ? <><span className={styles.spinner} /> Loading report</> : activeReportMatchesInput ? "Load active report" : "Prepare report"}</button>
+      <button className={styles.primaryButton} type="submit" disabled={!postUrl.trim() || busy !== null}>{busy === "prepare" ? <><span className={styles.spinner} /> Loading report</> : activeReportMatchesInput ? "Load active report" : "Prepare report"}</button>
             </form>
             <p className={styles.costNote}>Preparing a new report can use ScrapeBadger. The active report is reused across feature pages in this browser session. Feature requests run only when you select an analysis action.</p>
             <section className={styles.postHistory} aria-labelledby="last-used-posts-title">
@@ -588,11 +649,22 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
                 </button>
               </li>)}</ul> : <p>No posts used on this page yet.</p>}
             </section>
+            <section className={styles.sharedHistory} aria-labelledby="shared-results-title">
+              <div className={styles.accountHistoryHeading}><h3 id="shared-results-title">Shared results for everyone</h3><span>Public history</span></div>
+              {sharedHistory.length ? <ul>{sharedHistory.map((item) => <li key={item.id}>
+                <button type="button" onClick={() => void showSharedResult(item)} disabled={busy !== null} aria-pressed={sharedResultReadOnly && result !== null && report?.canonicalUrl === item.inputUrl}>
+                  <strong title={item.inputUrl}>{item.inputUrl}</strong>
+                  <span>{string(item.status, "saved result")} · Last updated {date(item.savedAt)}</span>
+                  <small>{busy === "shared-result" && sharedResultReadOnly ? "Loading" : "Show saved result"}</small>
+                </button>
+              </li>)}</ul> : <p>No shared result is available for this feature yet. The first saved analysis will appear here for all visitors.</p>}
+            </section>
           </section>
 
           {report && (
             <section className={styles.reportContext} aria-label="Active report">
               <div><span className={styles.contextLabel}>ACTIVE REPORT</span><strong>{report.canonicalUrl}</strong><small>{report.inputType} · {report.media.length} media items</small></div>
+              {sharedResultReadOnly && <small className={styles.sharedReadOnly}>Shared result · view only</small>}
               {feature.mode === "media" && mediaChoices.length > 0 && <label className={styles.mediaSelect}><span>Photo</span><select value={selectedMedia} onChange={(event) => setSelectedMedia(Number(event.target.value))}>{mediaChoices.map((media) => <option value={media.mediaIndex} key={media.mediaIndex}>Photo {media.mediaIndex + 1}{media.width && media.height ? ` · ${media.width} × ${media.height}` : ""}</option>)}</select></label>}
             </section>
           )}
@@ -606,19 +678,19 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
 
           <section className={styles.actions} aria-label={`${feature.title} actions`}>
             {feature.slug === "narrative-evolution" ? <>
-              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("cached_analysis")}>{busy === "cached_analysis" ? <><span className={styles.spinner} /> Analyzing</> : "Analyze saved snapshots"}</button>
-              <button className={styles.secondaryButton} type="button" disabled={!report || !narrativeQuery.trim() || busy !== null} onClick={() => void runPostFeature("refresh")}>{busy === "refresh" ? <><span className={styles.spinner} /> Searching</> : "Search and refresh"}</button>
-              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("cached_analysis")}>{busy === "cached_analysis" ? <><span className={styles.spinner} /> Analyzing</> : "Analyze saved snapshots"}</button>
+              <button className={styles.secondaryButton} type="button" disabled={!report || !narrativeQuery.trim() || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("refresh")}>{busy === "refresh" ? <><span className={styles.spinner} /> Searching</> : "Search and refresh"}</button>
+              {featureResultSaved && !sharedResultReadOnly && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
             </> : feature.slug === "claim-verification" ? <>
-              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
-              {(claimSavedReportId !== null || result !== null) && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedClaimResult}>Clear saved verification</button>}
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
+              {!sharedResultReadOnly && (claimSavedReportId !== null || result !== null) && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedClaimResult}>Clear saved verification</button>}
             </> : feature.mode === "media" ? <>
-              <button className={styles.primaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("cached")}>{busy === "cached" ? <><span className={styles.spinner} /> Checking cache</> : "Check saved assessment"}</button>
-              <button className={styles.secondaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null} onClick={() => void runPostFeature("refresh_media")}>{busy === "refresh_media" ? <><span className={styles.spinner} /> Assessing</> : "Run provider assessment"}</button>
-              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
+              <button className={styles.primaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("cached")}>{busy === "cached" ? <><span className={styles.spinner} /> Checking cache</> : "Check saved assessment"}</button>
+              <button className={styles.secondaryButton} type="button" disabled={!report || mediaChoices.length === 0 || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("refresh_media")}>{busy === "refresh_media" ? <><span className={styles.spinner} /> Assessing</> : "Run provider assessment"}</button>
+              {featureResultSaved && !sharedResultReadOnly && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
             </> : <>
-              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
-              {featureResultSaved && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
+              <button className={styles.primaryButton} type="button" disabled={!report || busy !== null || sharedResultReadOnly} onClick={() => void runPostFeature("run")}>{busy === "run" ? <><span className={styles.spinner} /> Analyzing</> : `Run ${feature.label.toLowerCase()}`}</button>
+              {featureResultSaved && !sharedResultReadOnly && <button className={styles.secondaryButton} type="button" disabled={busy !== null} onClick={clearSavedFeatureResult}>Clear saved result</button>}
             </>}
           </section>
           {feature.mode === "media" && <p className={styles.costNote}>The provider assessment checks both Sightengine manipulation signals and SerpApi image reuse for the selected photo. The saved-assessment action makes no provider request.</p>}
@@ -628,7 +700,8 @@ export default function FeatureWorkspace({ feature }: { feature: FeatureDefiniti
       {pendingRequest && <RequestProgress title={pendingRequest.title} detail={pendingRequest.detail} />}
       {error && <div className={styles.alertError} role="alert">{error}</div>}
       {notice && <div className={styles.alertNotice} role="status">{notice}</div>}
-      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} report={report} claimAction={claimAction ?? (busy === "run" && feature.slug === "claim-verification" ? "auto" : null)} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} /> : null}
+      {result !== null && result !== undefined ? <FeatureResult feature={feature} value={result} report={report} claimAction={claimAction ?? (busy === "run" && feature.slug === "claim-verification" ? "auto" : null)} onClaimSearch={searchClaimEvidence} onClaimReview={saveClaimReview} readOnly={sharedResultReadOnly} /> : null}
+      {sharedResultReadOnly && <button className={styles.clearSavedButton} type="button" onClick={hideSharedResult}>Hide shared result</button>}
       {!result && !error && <div className={styles.emptyState}><span className={styles.emptyMark}>{feature.phase.replace("PHASE ", "")}</span><div><strong>Ready when you are</strong><span>{isAccount ? "Enter a username to review the behavior signals." : "Load a report, then run this feature when you choose."}</span></div></div>}
     </section>
   );
@@ -647,8 +720,8 @@ function descriptionFor(slug: string): string {
   return descriptions[slug] ?? "Run this investigation feature against the selected public post.";
 }
 
-function FeatureResult({ feature, value, report, claimAction, onClaimSearch, onClaimReview }: { feature: FeatureDefinition; value: unknown; report: FeatureReport | null; claimAction: string | null; onClaimSearch: (claimId: string, query: string) => void; onClaimReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
-  if (feature.slug === "claim-verification") return <ClaimResults value={value} report={report} claimAction={claimAction} onSearch={onClaimSearch} onReview={onClaimReview} />;
+function FeatureResult({ feature, value, report, claimAction, onClaimSearch, onClaimReview, readOnly = false }: { feature: FeatureDefinition; value: unknown; report: FeatureReport | null; claimAction: string | null; onClaimSearch: (claimId: string, query: string) => void; onClaimReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void; readOnly?: boolean }) {
+  if (feature.slug === "claim-verification") return <ClaimResults value={value} report={report} claimAction={claimAction} onSearch={onClaimSearch} onReview={onClaimReview} readOnly={readOnly} />;
   if (feature.slug === "narrative-evolution") return <NarrativeResults value={value} />;
   if (feature.slug === "account-behavior") return <AccountResults value={value} />;
   if (feature.slug === "coordination") return <CoordinationResults value={value} />;
@@ -661,17 +734,18 @@ function ResultHeader({ label, status, detail }: { label: string; status: unknow
   return <div className={styles.resultHeader}><div><p className={styles.eyebrow}>ASSESSMENT OUTPUT</p><h2>{label}</h2></div><span className={styles.status}>{string(status, "result available")}</span>{detail && <span className={styles.resultDetail}>{detail}</span>}</div>;
 }
 
-function ClaimResults({ value, report, claimAction, onSearch, onReview }: { value: unknown; report: FeatureReport | null; claimAction: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+function ClaimResults({ value, report, claimAction, onSearch, onReview, readOnly }: { value: unknown; report: FeatureReport | null; claimAction: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void; readOnly: boolean }) {
   const run = record(value) as unknown as ClaimRun;
   return <section className={styles.results}>
-    <ResultHeader label="Claim verification" status={run.status} detail={`${run.claims?.length ?? 0} claims · ${run.providerUsage?.requestCount ?? 0} evidence requests · ${run.providerUsage?.creditsUsed ?? "unknown"} credits`} />
+    <ResultHeader label="Claim verification" status={run.status} detail={`${run.claims?.length ?? 0} claims · ${run.providerUsage?.requestCount ?? 0} evidence requests · ${run.providerUsage?.creditsUsed ?? "unknown"} credits${readOnly ? " · shared saved result" : ""}`} />
     <ClaimEvidenceGraph tweetText={report?.postText ?? ""} postId={run.postId} tweetUrl={report?.canonicalUrl} claims={run.claims ?? []} evidence={run.evidence ?? []} overallStatus={run.overallAssessment?.status} replayKey={run.claims?.map((claim) => `${claim.id}:${claim.status}`).join("|")} />
-    {run.claims?.length ? <div className={styles.resultList}>{run.claims.map((claim) => <ClaimCard key={claim.id} claim={claim} evidence={(run.evidence ?? []).filter((item) => item.claimId === claim.id)} busy={claimAction} onSearch={onSearch} onReview={onReview} />)}</div> : <EmptyResult text="No checkable claims were returned for this post." />}
+    {readOnly && <p className={styles.sharedReadOnly}>Showing the shared saved result. No claim extraction or evidence search was run.</p>}
+    {run.claims?.length ? <div className={styles.resultList}>{run.claims.map((claim) => <ClaimCard key={claim.id} claim={claim} evidence={(run.evidence ?? []).filter((item) => item.claimId === claim.id)} busy={claimAction} onSearch={onSearch} onReview={onReview} readOnly={readOnly} />)}</div> : <EmptyResult text="No checkable claims were returned for this post." />}
     <Limitations items={run.limitations ?? []} />
   </section>;
 }
 
-function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim; evidence: ClaimEvidence[]; busy: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void }) {
+function ClaimCard({ claim, evidence, busy, onSearch, onReview, readOnly }: { claim: Claim; evidence: ClaimEvidence[]; busy: string | null; onSearch: (claimId: string, query: string) => void; onReview: (claimId: string, relations: Array<{ evidenceId: string; relation: ClaimEvidence["relation"] }>) => void; readOnly: boolean }) {
   const [query, setQuery] = useState("");
   const [relations, setRelations] = useState<Record<string, ClaimEvidence["relation"]>>({});
   const searchBusy = busy === `search:${claim.id}`;
@@ -686,12 +760,12 @@ function ClaimCard({ claim, evidence, busy, onSearch, onReview }: { claim: Claim
   return <article className={styles.resultItem}>
     <div className={styles.itemTop}><span className={styles.status}>{string(claim.status)}</span><span>Confidence {score(claim.confidence, true)}</span></div>
     <h3>{claim.text}</h3><p>{claim.explanation}</p>
-    {claim.checkability === "checkable" && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={128} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
+    {claim.checkability === "checkable" && !readOnly && <form className={styles.claimSearch} onSubmit={(event) => { event.preventDefault(); onSearch(claim.id, query); }}><input value={query} maxLength={128} onChange={(event) => setQuery(event.target.value)} placeholder="Optional evidence query" aria-label={`Evidence query for ${claim.text}`} /><button className={styles.secondaryButton} type="submit" disabled={busy !== null}>{searchBusy ? "Searching" : "Search evidence"}</button></form>}
     {searchBusy && <RequestProgress title="Searching and checking source pages" detail="Waiting for DeepSeek search and comparison responses." />}
     {reviewBusy && <RequestProgress title="Saving evidence review" detail="Waiting for the report to update." />}
     <EvidenceSourceFlow title="Cited evidence" sources={sources} replayKey={claim.id + ":" + evidence.map((item) => item.id + item.relation).join("|")} emptyMessage="No sources have been retrieved for this claim yet." />
-    {evidence.map((item) => <div className={styles.evidenceSource} key={item.id}><a className={styles.sourceLink} href={item.url} target="_blank" rel="noreferrer"><strong>{item.publisher ?? item.domain}</strong><span>{item.title ?? item.relation}</span><small>{item.excerpt}</small></a><label><span>Evidence relation</span><select value={relations[item.id] ?? item.relation} onChange={(event) => setRelations((current) => ({ ...current, [item.id]: event.target.value as ClaimEvidence["relation"] }))}><option value="supports">Supports</option><option value="contradicts">Contradicts</option><option value="context">Context</option><option value="not_relevant">Not relevant</option></select></label></div>)}
-    {evidence.length > 0 && <button className={styles.reviewButton} type="button" disabled={busy !== null} onClick={() => onReview(claim.id, evidence.map((item) => ({ evidenceId: item.id, relation: relations[item.id] ?? item.relation })))}>{reviewBusy ? "Saving review" : "Save evidence review"}</button>}
+    {evidence.map((item) => <div className={styles.evidenceSource} key={item.id}><a className={styles.sourceLink} href={item.url} target="_blank" rel="noreferrer"><strong>{item.publisher ?? item.domain}</strong><span>{item.title ?? item.relation}</span><small>{item.excerpt}</small></a><label><span>Evidence relation</span><select disabled={readOnly} value={relations[item.id] ?? item.relation} onChange={(event) => setRelations((current) => ({ ...current, [item.id]: event.target.value as ClaimEvidence["relation"] }))}><option value="supports">Supports</option><option value="contradicts">Contradicts</option><option value="context">Context</option><option value="not_relevant">Not relevant</option></select></label></div>)}
+    {evidence.length > 0 && !readOnly && <button className={styles.reviewButton} type="button" disabled={busy !== null} onClick={() => onReview(claim.id, evidence.map((item) => ({ evidenceId: item.id, relation: relations[item.id] ?? item.relation })))}>{reviewBusy ? "Saving review" : "Save evidence review"}</button>}
     {claim.limitations.length > 0 && <small className={styles.claimLimit}>{claim.limitations.join(" · ")}</small>}
   </article>;
 }
@@ -778,8 +852,10 @@ function BoostResults({ value }: { value: unknown }) {
 }
 
 function DeepfakeResults({ value }: { value: unknown }) {
-  const run = record(value) as unknown as MediaAssessmentRun;
-  const assessment = run.deepfake;
+  const data = record(value);
+  const run = data.deepfake ? data as unknown as MediaAssessmentRun : null;
+  const assessment = (run?.deepfake ?? value) as DeepfakeAssessment;
+  const processing = run?.processing ?? assessment.processing;
   const signals: EvidenceSignal[] = [
     { id: "deepfake", label: "Deepfake model", value: assessment.models.deepfake.score === null ? null : assessment.models.deepfake.score * 100, description: assessment.models.deepfake.status.replaceAll("_", " "), direction: "context" },
     { id: "ai-generated", label: "AI-generated model", value: assessment.models.aiGenerated.score === null ? null : assessment.models.aiGenerated.score * 100, description: assessment.models.aiGenerated.status.replaceAll("_", " "), direction: "context" },
@@ -787,14 +863,15 @@ function DeepfakeResults({ value }: { value: unknown }) {
   return <section className={styles.results}>
     <ResultHeader label={`Photo ${assessment.mediaIndex + 1} · manipulation signals`} status={assessment.status} detail={`Provider ${assessment.provider ?? "unavailable"} · ${assessment.operations ?? "unknown"} operations · ${assessment.cacheHit ? "cached" : "fresh"}`} />
     <SignalScoreVisualization title="Media model outputs" label="Deepfake signal" score={assessment.models.deepfake.score === null ? null : assessment.models.deepfake.score * 100} status={assessment.status} signals={signals} replayKey={assessment.fetchedAt ?? assessment.mediaKey ?? assessment.mediaIndex} emptyMessage="The selected image has no available model scores." />
-    <div className={styles.metricStrip}><Metric label="Model set" value={assessment.modelSet.length ? assessment.modelSet.join(" · ") : "—"} /><Metric label="Image type" value={run.processing.mimeType ?? "unknown"} /><Metric label="Operations" value={assessment.operations ?? "Not reported"} /><Metric label="Cache" value={assessment.cacheHit ? "Hit" : "Miss"} /></div>
+    <div className={styles.metricStrip}><Metric label="Model set" value={assessment.modelSet.length ? assessment.modelSet.join(" · ") : "—"} /><Metric label="Image type" value={processing.mimeType ?? "unknown"} /><Metric label="Operations" value={assessment.operations ?? "Not reported"} /><Metric label="Cache" value={assessment.cacheHit ? "Hit" : "Miss"} /></div>
     <Limitations items={assessment.limitations} />
   </section>;
 }
 
 function ImageReuseResults({ value }: { value: unknown }) {
-  const run = record(value) as unknown as MediaAssessmentRun;
-  const assessment = run.imageReuse;
+  const data = record(value);
+  const run = data.imageReuse ? data as unknown as MediaAssessmentRun : null;
+  const assessment = (run?.imageReuse ?? value) as ImageReuseAssessment;
   const sources: EvidenceSource[] = assessment.matches.map((match) => ({
     id: match.id,
     label: match.title ?? match.domain,

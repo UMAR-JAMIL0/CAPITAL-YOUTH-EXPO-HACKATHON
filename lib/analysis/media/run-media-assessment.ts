@@ -182,7 +182,7 @@ async function persistFeatureResults(reportId: string, run: MediaAssessmentRun):
     summary: deepfakeAvailable ? "Sightengine model signals are available for the selected image." : "No manipulation assessment is available for the selected image.",
     signals: [deepfake.models.deepfake, deepfake.models.aiGenerated],
     evidence: [],
-    visualPayload: deepfake,
+    visualPayload: { ...deepfake, sharedRun: run },
     limitations: deepfake.limitations,
     errorCode: deepfakeAvailable ? null : deepfake.limitations[0] ?? "media_assessment_unavailable",
   });
@@ -198,7 +198,7 @@ async function persistFeatureResults(reportId: string, run: MediaAssessmentRun):
         : "No reverse-image result is available for the selected image.",
     signals: imageReuse.matches,
     evidence: imageReuse.matches,
-    visualPayload: imageReuse,
+    visualPayload: { ...imageReuse, sharedRun: run },
     limitations: imageReuse.limitations,
     errorCode: imageReuseAvailable ? null : imageReuse.limitations[0] ?? "image_reuse_unavailable",
   });
