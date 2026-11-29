@@ -3,7 +3,15 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ id: "00000000-0000-4000-8000-000000000002" as string | null }));
-const run = vi.hoisted(() => vi.fn(async () => ({ version: 1, source: "direct_upload" })));
+const history = vi.hoisted(() => ({ cached: null as any, writes: 0 }));
+const run = vi.hoisted(() => vi.fn(async (image: any) => ({
+  version: 1,
+  source: "direct_upload",
+  processing: { sha256: image.sha256, mimeType: image.mimeType, byteLength: image.byteLength, width: image.width, height: image.height },
+  deepfake: { version: 1, status: "unavailable", mediaIndex: 0, mediaKey: null, models: { deepfake: { status: "unavailable", score: null }, aiGenerated: { status: "unavailable", score: null } }, provider: null, modelSet: ["deepfake", "genai"], requestId: null, operations: null, processing: { sha256: image.sha256, mimeType: image.mimeType, byteLength: image.byteLength, width: image.width, height: image.height }, fetchedAt: null, cacheHit: false, limitations: [] },
+  imageReuse: { version: 1, status: "unavailable", mediaIndex: 0, mediaKey: null, matches: [], searchId: null, provider: null, searches: 0, cacheHit: false, fetchedAt: null, coverageNote: "No reverse-image result is available for this image.", limitations: [] },
+  providerUsage: { serpapi: { requests: 0, searches: 0, cacheHit: false, errorCode: null }, sightengine: { requests: 0, operations: 0, cacheHit: false, errorCode: null } },
+})));
 vi.mock("../lib/server/session.ts", () => ({
   readSessionIdFromCookieHeader: vi.fn(() => session.id),
   resolveAnalysisSession: vi.fn((cookieValue: string | null) => cookieValue
@@ -11,6 +19,14 @@ vi.mock("../lib/server/session.ts", () => ({
     : { sessionId: "00000000-0000-4000-8000-000000000003", isNew: true, cookie: { name: "analysis_session_id", value: "00000000-0000-4000-8000-000000000003", options: { httpOnly: true, sameSite: "lax", secure: false, path: "/", maxAge: 3600 } } }),
 }));
 vi.mock("../lib/analysis/media/run-uploaded-media-assessment.ts", () => ({ runUploadedMediaAssessment: run }));
+vi.mock("../lib/repositories/uploaded-media-history.ts", () => ({
+  getUploadedMediaHistoryByHash: vi.fn(async () => history.cached),
+  saveUploadedMediaHistory: vi.fn(async (result: any) => {
+    history.writes += 1;
+    history.cached = { id: "00000000-0000-4000-8000-000000000004", sha256: result.processing.sha256, mimeType: result.processing.mimeType, byteLength: result.processing.byteLength, width: result.processing.width, height: result.processing.height, result, savedAt: "2026-11-29T10:00:00.000Z" };
+    return history.cached;
+  }),
+}));
 
 import { POST } from "../app/api/media/analyze/route.ts";
 import { validateImageBytes } from "../lib/server/media-fetcher.ts";
@@ -33,6 +49,8 @@ describe("direct image upload analysis", () => {
   beforeEach(() => {
     session.id = "00000000-0000-4000-8000-000000000002";
     run.mockClear();
+    history.cached = null;
+    history.writes = 0;
   });
 
   it("validates a real bundled JPEG and derives a stable content hash", () => {
@@ -52,6 +70,8 @@ describe("direct image upload analysis", () => {
     expect(run).toHaveBeenCalledTimes(1);
 
     session.id = "00000000-0000-4000-8000-000000000002";
+    history.cached = null;
+    history.writes = 0;
     run.mockClear();
     const request = uploadRequest();
     const crossOrigin = new Request(request.url, {
@@ -67,8 +87,26 @@ describe("direct image upload analysis", () => {
     expect(run).toHaveBeenCalledTimes(1);
     const payload = await response.json();
     expect(payload.source).toBe("direct_upload");
+    expect(payload.historySaved).toBe(true);
+    expect(payload.sharedCacheHit).toBe(false);
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ sha256: image.sha256 }));
     expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("reuses a shared exact-image result without running provider analysis again", async () => {
+    const firstResponse = await POST(uploadRequest());
+    expect(firstResponse.status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(history.writes).toBe(1);
+
+    const secondResponse = await POST(uploadRequest());
+    const payload = await secondResponse.json();
+    expect(secondResponse.status).toBe(200);
+    expect(payload.sharedCacheHit).toBe(true);
+    expect(payload.historySaved).toBe(true);
+    expect(payload.id).toBe("00000000-0000-4000-8000-000000000004");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(history.writes).toBe(1);
   });
 
   it("sends uploaded bytes through SerpApi's documented upload-id Lens flow", async () => {

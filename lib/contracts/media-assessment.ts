@@ -116,6 +116,26 @@ export const uploadedMediaAssessmentRunSchema = z.object({
   providerUsage: mediaProviderUsageSchema,
 });
 
+export const savedUploadedMediaAssessmentSchema = uploadedMediaAssessmentRunSchema.extend({
+  id: z.string().uuid().nullable(),
+  savedAt: z.string().datetime().nullable(),
+  sharedCacheHit: z.boolean(),
+  historySaved: z.boolean(),
+});
+
+export const uploadedMediaHistorySummarySchema = z.object({
+  id: z.string().uuid(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  byteLength: z.number().int().nonnegative(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  deepfakeStatus: deepfakeAssessmentSchema.shape.status,
+  imageReuseStatus: imageReuseAssessmentSchema.shape.status,
+  matchCount: z.number().int().nonnegative(),
+  savedAt: z.string().datetime(),
+});
+
 export type MediaDescriptor = z.infer<typeof mediaDescriptorSchema>;
 export type MediaProcessingMetadata = z.infer<typeof mediaProcessingMetadataSchema>;
 export type DeepfakeAssessment = z.infer<typeof deepfakeAssessmentSchema>;
@@ -123,3 +143,5 @@ export type ImageReuseMatch = z.infer<typeof imageReuseMatchSchema>;
 export type ImageReuseAssessment = z.infer<typeof imageReuseAssessmentSchema>;
 export type MediaAssessmentRun = z.infer<typeof mediaAssessmentRunSchema>;
 export type UploadedMediaAssessmentRun = z.infer<typeof uploadedMediaAssessmentRunSchema>;
+export type SavedUploadedMediaAssessment = z.infer<typeof savedUploadedMediaAssessmentSchema>;
+export type UploadedMediaHistorySummary = z.infer<typeof uploadedMediaHistorySummarySchema>;

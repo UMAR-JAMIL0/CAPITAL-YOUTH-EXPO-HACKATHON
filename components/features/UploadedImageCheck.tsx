@@ -1,15 +1,17 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import type { UploadedMediaAssessmentRun } from "../../lib/contracts/media-assessment.ts";
+import { savedUploadedMediaAssessmentSchema, uploadedMediaHistorySummarySchema, type SavedUploadedMediaAssessment, type UploadedMediaHistorySummary } from "../../lib/contracts/media-assessment.ts";
 import styles from "./UploadedImageCheck.module.css";
 
 type ApiError = { error?: string };
 
-async function readResult(response: Response): Promise<UploadedMediaAssessmentRun> {
+async function readResult(response: Response): Promise<SavedUploadedMediaAssessment> {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((payload as ApiError).error ?? `request_failed_${response.status}`);
-  return payload as UploadedMediaAssessmentRun;
+  const parsed = savedUploadedMediaAssessmentSchema.safeParse(payload);
+  if (!parsed.success) throw new Error("saved_image_result_invalid");
+  return parsed.data;
 }
 
 function percent(value: number | null): string {
@@ -44,9 +46,28 @@ function limitationText(limitation: string): string {
 export default function UploadedImageCheck() {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [result, setResult] = useState<UploadedMediaAssessmentRun | null>(null);
+  const [result, setResult] = useState<SavedUploadedMediaAssessment | null>(null);
+  const [history, setHistory] = useState<UploadedMediaHistorySummary[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function loadHistory(): Promise<void> {
+    try {
+      const response = await fetch("/api/media/history?limit=12", { cache: "no-store" });
+      const payload = await response.json().catch(() => ({})) as { data?: unknown };
+      if (!response.ok || !Array.isArray(payload.data)) throw new Error("image_history_unavailable");
+      const parsed = uploadedMediaHistorySummarySchema.array().safeParse(payload.data);
+      if (!parsed.success) throw new Error("image_history_invalid");
+      setHistory(parsed.data);
+      setHistoryError(false);
+    } catch {
+      setHistoryError(true);
+    }
+  }
+
+  useEffect(() => { void loadHistory(); }, []);
 
   useEffect(() => {
     if (!file) {
@@ -63,17 +84,44 @@ export default function UploadedImageCheck() {
     if (!file) return;
     setBusy(true);
     setError(null);
-    setResult(null);
+    setNotice(null);
     try {
       const data = new FormData();
       data.append("image", file);
       const response = await fetch("/api/media/analyze", { method: "POST", body: data, cache: "no-store" });
-      setResult(await readResult(response));
+      const saved = await readResult(response);
+      setResult(saved);
+      setNotice(saved.sharedCacheHit
+        ? "This exact image already has a shared result. No provider requests were made."
+        : saved.historySaved
+          ? "Analysis saved to shared image history for every visitor."
+          : "Analysis completed, but the shared result could not be saved.");
+      await loadHistory();
     } catch (cause) {
       setError(errorText(cause instanceof Error ? cause.message : "media_analysis_failed"));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function showSavedResult(item: UploadedMediaHistorySummary): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await readResult(await fetch(`/api/media/history/${encodeURIComponent(item.id)}`, { cache: "no-store" }));
+      setResult(saved);
+      setNotice("Shared saved image result loaded. No image was uploaded and no provider request was made.");
+    } catch (cause) {
+      setError(errorText(cause instanceof Error ? cause.message : "saved_image_result_unavailable"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function hideResult(): void {
+    setResult(null);
+    setNotice("Saved result hidden. Shared history is unchanged.");
   }
 
   const assessment = result?.deepfake;
@@ -93,15 +141,27 @@ export default function UploadedImageCheck() {
         <label className={styles.filePicker}>
           <span>{file ? file.name : "Choose an image"}</span>
           <small>{file ? `${(file.size / 1024).toFixed(0)} KB` : "Maximum 12 MB"}</small>
-          <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(null); }} />
+          <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError(null); setNotice(null); }} />
         </label>
         {previewUrl && <img className={styles.preview} src={previewUrl} alt="Preview of the selected image" />}
-        <p className={styles.disclosure}>When you choose Analyze, the image is sent to Sightengine for one deepfake and AI-generated assessment request. If the file is 500 KB or smaller, it is also uploaded to SerpApi for one Google Lens search; that provider says its temporary image ID expires after 10 minutes. Choosing Analyze again makes new provider requests. The app does not save the image bytes. Scores and search coverage are evidence signals, not proof of authenticity or original creation date.</p>
+        <p className={styles.disclosure}>The app checks a shared SHA-256 history first. An exact image match reuses its saved result without provider requests. A new image is sent to Sightengine for one deepfake and AI-generated assessment request and, if it is 500 KB or smaller, SerpApi for one Google Lens search. The app stores the hash and result, never the uploaded image bytes or filename. Scores and search coverage are evidence signals, not proof of authenticity or original creation date.</p>
         <button className={styles.submit} type="submit" disabled={!file || busy}>{busy ? "Analyzing image…" : "Analyze image"}</button>
       </form>
       {error && <p className={styles.error} role="alert">{error}</p>}
+      {notice && !busy && <p className={styles.notice} role="status">{notice}</p>}
+      <section className={styles.history} aria-labelledby="shared-image-history-title">
+        <div className={styles.historyHeader}><div><p className={styles.eyebrow}>SHARED PUBLIC HISTORY</p><h3 id="shared-image-history-title">Saved image checks</h3></div><span>{history.length} saved</span></div>
+        {history.length ? <ul className={styles.historyList}>{history.map((item) => <li key={item.id}>
+          <button type="button" onClick={() => void showSavedResult(item)} disabled={busy} aria-pressed={result?.id === item.id}>
+            <span className={styles.historyMark} aria-hidden="true">◈</span>
+            <span className={styles.historyCopy}><strong>Image {item.sha256.slice(0, 12)}…</strong><small>{item.width} × {item.height} · {item.mimeType.replace("image/", "").toUpperCase()} · {new Date(item.savedAt).toLocaleString()}</small></span>
+            <span className={styles.historyStatus}>Show saved result</span>
+          </button>
+        </li>)}</ul> : <p className={styles.historyEmpty}>{historyError ? "Shared image history is temporarily unavailable." : "No image results have been saved yet. New checks appear here for everyone."}</p>}
+      </section>
       {result && assessment && reuse && <section className={styles.results} aria-live="polite" aria-label="Image analysis results">
-        <div className={styles.usage}>Sightengine: {result.providerUsage.sightengine.requests} request(s), {result.providerUsage.sightengine.operations ?? "unknown"} operations · SerpApi: {result.providerUsage.serpapi.requests} request(s), {result.providerUsage.serpapi.searches ?? "unknown"} search(es)</div>
+        <div className={styles.resultHeading}><div><p className={styles.eyebrow}>{result.sharedCacheHit ? "SHARED SAVED RESULT" : "IMAGE ASSESSMENT"}</p><h3>SHA-256 {result.processing.sha256?.slice(0, 16) ?? "unavailable"}{result.processing.sha256 ? "…" : ""}</h3><small>{result.savedAt ? `Saved ${new Date(result.savedAt).toLocaleString()}` : "Shared history save unavailable"}</small></div><button type="button" className={styles.hideButton} onClick={hideResult}>Hide result</button></div>
+        <div className={styles.usage}>Sightengine: {result.providerUsage.sightengine.requests} request(s), {result.providerUsage.sightengine.operations ?? "unknown"} operations · SerpApi: {result.providerUsage.serpapi.requests} request(s), {result.providerUsage.serpapi.searches ?? "unknown"} search(es){result.sharedCacheHit ? " · no new provider requests" : ""}</div>
         <div className={styles.resultGrid}>
           <article className={styles.resultCard}>
             <p className={styles.eyebrow}>MANIPULATION SIGNALS</p><h3>Image model assessment</h3>

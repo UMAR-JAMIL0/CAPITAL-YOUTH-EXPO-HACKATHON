@@ -2,9 +2,24 @@ import { NextResponse } from "next/server";
 import { runUploadedMediaAssessment } from "../../../../lib/analysis/media/run-uploaded-media-assessment.ts";
 import { MAX_MEDIA_BYTES, validateImageBytes } from "../../../../lib/server/media-fetcher.ts";
 import { readSessionIdFromCookieHeader, resolveAnalysisSession } from "../../../../lib/server/session.ts";
+import { getUploadedMediaHistoryByHash, saveUploadedMediaHistory } from "../../../../lib/repositories/uploaded-media-history.ts";
 
 export const dynamic = "force-dynamic";
 const MAX_MULTIPART_BYTES = MAX_MEDIA_BYTES + 64 * 1024;
+
+function addSessionCookie(response: NextResponse, cookie: ReturnType<typeof resolveAnalysisSession>["cookie"]): NextResponse {
+  if (!cookie) return response;
+  const { name, value, options } = cookie;
+  response.headers.append("Set-Cookie", [
+    `${name}=${value}`,
+    "HttpOnly",
+    `SameSite=${options.sameSite}`,
+    `Path=${options.path}`,
+    `Max-Age=${options.maxAge}`,
+    ...(options.secure ? ["Secure"] : []),
+  ].join("; "));
+  return response;
+}
 
 async function readLimitedBody(request: Request, maxBytes: number): Promise<Blob> {
   const reader = request.body?.getReader();
@@ -71,20 +86,32 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const bytes = Buffer.from(await file.arrayBuffer());
     const image = validateImageBytes(bytes, file.type || null);
-    const result = await runUploadedMediaAssessment(image);
-    const response = NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
-    if (session.cookie) {
-      const { name, value, options } = session.cookie;
-      response.headers.append("Set-Cookie", [
-        `${name}=${value}`,
-        "HttpOnly",
-        `SameSite=${options.sameSite}`,
-        `Path=${options.path}`,
-        `Max-Age=${options.maxAge}`,
-        ...(options.secure ? ["Secure"] : []),
-      ].join("; "));
+    const cached = await getUploadedMediaHistoryByHash(image.sha256);
+    if (cached) {
+      const response = NextResponse.json({
+        ...cached.result,
+        id: cached.id,
+        savedAt: cached.savedAt,
+        sharedCacheHit: true,
+        historySaved: true,
+      }, { headers: { "Cache-Control": "no-store" } });
+      return addSessionCookie(response, session.cookie);
     }
-    return response;
+    const result = await runUploadedMediaAssessment(image);
+    let saved: Awaited<ReturnType<typeof saveUploadedMediaHistory>> | null = null;
+    try {
+      saved = await saveUploadedMediaHistory(result);
+    } catch {
+      // Keep the paid analysis visible if persistence fails; the response says it was not saved.
+    }
+    const response = NextResponse.json({
+      ...result,
+      id: saved?.id ?? null,
+      savedAt: saved?.savedAt ?? null,
+      sharedCacheHit: false,
+      historySaved: Boolean(saved),
+    }, { headers: { "Cache-Control": "no-store" } });
+    return addSessionCookie(response, session.cookie);
   } catch (error) {
     const code = error instanceof Error ? error.message : "media_analysis_failed";
     const allowed = ["media_file_empty", "media_file_too_large", "media_mime_type_invalid", "media_dimensions_unavailable", "media_pixel_limit_exceeded"];
