@@ -2,6 +2,7 @@ import "server-only";
 
 import { worldwideTrendSnapshotSchema, type WorldwideTrendSnapshot } from "../contracts/trends.ts";
 import { getSupabaseAdmin } from "../server/supabase-admin.ts";
+import { normalizeDatabaseTimestamp } from "./timestamps.ts";
 
 function repositoryError(code: string, cause?: unknown): Error {
   const error = new Error(code);
@@ -24,8 +25,8 @@ export async function getWorldwideTrendSnapshot(): Promise<WorldwideTrendSnapsho
       source: data.source,
       topics: data.topics,
       creditsUsed: data.credits_used,
-      fetchedAt: data.fetched_at,
-      expiresAt: data.expires_at,
+      fetchedAt: normalizeDatabaseTimestamp(data.fetched_at),
+      expiresAt: normalizeDatabaseTimestamp(data.expires_at),
     });
   } catch (cause) {
     throw repositoryError("trend_cache_invalid", cause);
